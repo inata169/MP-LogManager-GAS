@@ -108,8 +108,9 @@
 ## High Priority (Next)
 - [ ] **v2.4.0 release**
   - [x] Publish and verify GitHub Pages and publish the v2.4.0 tag and GitHub Release.
-  - [ ] Verify migration, reload and search in GAS with disposable Drive data and test on a physical iPhone.
-  - [ ] Archive the completed OpenSpec change after production GAS deployment.
+  - [x] Verify synthetic Drive migration and reload in GAS, back up the production files, and verify production reads on both upgraded URLs.
+  - [ ] Verify preview and print on a physical iPhone.
+  - [ ] Archive the OpenSpec change after the physical iPhone check.
 
 - [ ] **Future data work**
   - [ ] Stable Calendar event matching.

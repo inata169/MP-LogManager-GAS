@@ -3,14 +3,15 @@
 ## Current Status
 The Web App v2.4.1 follow-up addresses the Journal notification position and default title, and adds keyboard saving to Journal and Tasks. The v2.4.0 tag and GitHub Release are available from commit `6f07081`.
 
-The production GAS update is pending Google sign-in. Production verification requires the existing GAS deployment and a disposable Drive data set before migrating live data. `docs/DRIVE_STORAGE.md` covers the upgrade and recovery paths.
+Both production GAS web apps run Apps Script version 5, with their existing URLs, execution identity, and access settings. The project retains its existing Drive file IDs and sync functions. The verified backup folder in the owner's Drive has the prefix `MP-LogManager backup v2.4.0`. The next qualifying save will migrate each live collection. `docs/DRIVE_STORAGE.md` covers the storage and recovery paths.
 
 ## v2.4.0 Verification and Notes
 
 - Node storage tests exercise folder and file-ID modes, UTF-8 boundaries, existing multi-megabyte arrays, retry, and part creation, publishing, cleanup, and corruption failures.
 - Local GAS mocks exercised write/sync guards, endpoint-scoped cache behavior, and successful requests despite cache quota errors.
 - Chrome at 1280 px and a 390 px viewport verified two-part Tasks and Journal search, preview modes, print output DOM, failed saves with retry, and offline reload. The renderer regression fixture passed all 16 checks.
-- OpenSpec remains active until deployment. The validation CLI was run locally from the pre-existing OpenSpec installation in the adjacent working environment.
+- Apps Script verified two-part synthetic saves and reads for both collections before deployment. Both production URLs returned matching collection contents before and after the update.
+- OpenSpec remains active for the pending physical iPhone preview and print check. The validation CLI was run locally from the existing OpenSpec installation in the adjacent working environment.
 - The client continues to transfer complete collections. Google Calendar and Google Tasks sync remains manual.
 
 ## v2.3.4 Published Status

@@ -14,4 +14,5 @@
 
 - [x] 3.1 Document usage, GAS upgrade, Drive layout, backup and rollback. Update versioned assets, release notes and handover.
 - [x] 3.2 Run syntax checks, storage regressions, local browser checks and strict OpenSpec validation.
-- [ ] 3.3 Before release, verify with an authorized GAS deployment and disposable Drive files, and confirm preview/print on a physical iPhone.
+- [x] 3.3 Verify with authorized GAS and disposable Drive files, confirm the production backups, and compare reads before and after deployment.
+- [ ] 3.4 Confirm preview and print on a physical iPhone.

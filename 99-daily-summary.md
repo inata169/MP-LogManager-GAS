@@ -13,7 +13,9 @@
 - Fixed Journal local-date navigation, Markdown whitespace, failed-save draft retention, Task sorting fallback, and cache failures overriding successful reads and writes.
 - Blocked full-snapshot saves and manual sync when a collection could not be read from its current GAS deployment.
 - Passed six Drive-mock storage tests, 16 browser renderer checks, and eight strict OpenSpec validations. Chrome verified real search controls, preview modes, print content, draft retention and retry, and offline reload using a 390 px viewport.
-- Pushed v2.4.0 to GitHub Pages and published the v2.4.0 tag and GitHub Release. Production GAS and physical iPhone verification remain pending.
+- Published v2.4.0 to GitHub Pages and GitHub Releases. The v2.4.1 follow-up is the current Web App release.
+- Updated both existing production GAS deployments to Apps Script version 5. Verified two-part saves and complete reloads with disposable Drive data. Verified pre-deployment backups against their originals and compared both production read interfaces before and after the update.
+- Physical iPhone preview and print verification remains pending.
 
 ## v2.3.4 Security and Accessibility Release
 v2.3.4 is deployed and physically verified. Task and Journal now share one DOMPurify-required renderer, ordinary external values are inserted as text, and persisted IDs no longer enter inline executable handlers.
