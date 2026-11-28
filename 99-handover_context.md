@@ -1,7 +1,9 @@
-# Handover Context - 2026-11-28
+# Handover Context - 2026-11-29
 
 ## Current Status
-v2.4.0 is implemented in the working tree under the approved `add-journal-math-and-drive-sharding` change. The last published version is v2.3.4. Production verification requires the updated GAS deployment and a disposable Drive data set before migrating live data. `docs/DRIVE_STORAGE.md` covers the upgrade and recovery paths.
+The Web App v2.4.1 follow-up addresses the Journal notification position and default title, and adds keyboard saving to Journal and Tasks. The v2.4.0 tag and GitHub Release are available from commit `6f07081`.
+
+The production GAS update is pending Google sign-in. Production verification requires the existing GAS deployment and a disposable Drive data set before migrating live data. `docs/DRIVE_STORAGE.md` covers the upgrade and recovery paths.
 
 ## v2.4.0 Verification and Notes
 

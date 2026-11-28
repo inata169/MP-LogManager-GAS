@@ -1,4 +1,10 @@
-# Daily Summary - 2026-11-28
+# Daily Summary - 2026-11-29
+
+## v2.4.1 Web App Follow-up
+
+- Moved Journal notices below the header and kept passive notices from intercepting clicks.
+- Prefilled new and empty-day Journal entries with `Daily Log`. A nonblank memo can be saved with a blank title.
+- Added Ctrl+S and Command+S to the Journal editor and Task add/edit dialog.
 
 ## v2.4.0 Implementation
 
@@ -6,7 +12,8 @@
 - Added legacy-compatible GAS storage that splits Tasks and Journal by UTF-8 size, backs up the pre-migration array, and publishes complete generations for the existing search paths.
 - Fixed Journal local-date navigation, Markdown whitespace, failed-save draft retention, Task sorting fallback, and cache failures overriding successful reads and writes.
 - Blocked full-snapshot saves and manual sync when a collection could not be read from its current GAS deployment.
-- Passed six Drive-mock storage tests, 16 browser renderer checks, and eight strict OpenSpec validations. Chrome verified real search controls, preview modes, print content, draft retention and retry, and offline reload using a 390 px viewport. Production GAS, GitHub Pages and physical iPhone verification remain pending.
+- Passed six Drive-mock storage tests, 16 browser renderer checks, and eight strict OpenSpec validations. Chrome verified real search controls, preview modes, print content, draft retention and retry, and offline reload using a 390 px viewport.
+- Pushed v2.4.0 to GitHub Pages and published the v2.4.0 tag and GitHub Release. Production GAS and physical iPhone verification remain pending.
 
 ## v2.3.4 Security and Accessibility Release
 v2.3.4 is deployed and physically verified. Task and Journal now share one DOMPurify-required renderer, ordinary external values are inserted as text, and persisted IDs no longer enter inline executable handlers.

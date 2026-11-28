@@ -3,16 +3,16 @@
  * GAS data uses DataAPI's separate offline cache.
  */
 const CACHE_PREFIX = 'mp-logmanager-gas-';
-const CACHE_NAME = CACHE_PREFIX + 'v2-4-0';
+const CACHE_NAME = CACHE_PREFIX + 'v2-4-1';
 const appPaths = [
     './',
     'index.html',
-    'css/style.css?v=2.4.0',
-    'js/app.js?v=2.4.0',
-    'js/api.js?v=2.4.0',
-    'js/safe-render.js?v=2.4.0',
-    'js/tasks.js?v=2.4.0',
-    'js/journal.js?v=2.4.0',
+    'css/style.css?v=2.4.1',
+    'js/app.js?v=2.4.1',
+    'js/api.js?v=2.4.1',
+    'js/safe-render.js?v=2.4.1',
+    'js/tasks.js?v=2.4.1',
+    'js/journal.js?v=2.4.1',
     'vendor/dompurify/purify.min.js',
     'vendor/marked/marked.umd.js',
     'vendor/katex/katex.min.js',

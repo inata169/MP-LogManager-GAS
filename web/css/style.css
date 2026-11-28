@@ -1325,6 +1325,11 @@ body.modal-open {
     pointer-events: none;
 }
 
+body:has(#journal-view.active) .toast-container {
+    top: calc(var(--header-height) + env(safe-area-inset-top) + 8px);
+    bottom: auto;
+}
+
 .toast {
     background: var(--bg-secondary);
     color: var(--text-primary);
@@ -1337,7 +1342,6 @@ body.modal-open {
     gap: 12px;
     font-size: 0.95rem;
     font-weight: 500;
-    pointer-events: auto;
     animation: toast-in 0.3s ease-out forwards;
 }
 

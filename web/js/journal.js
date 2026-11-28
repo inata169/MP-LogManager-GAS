@@ -2,10 +2,12 @@
  * Journal管理モジュール
  */
 
+const DEFAULT_JOURNAL_TITLE = 'Daily Log';
 let journalsData = [];
 let journalsSha = '';
 let currentDate = formatLocalJournalDate(new Date());
 let currentEditingEntryId = null;
+let isCreatingJournalEntry = false;
 let easyMDE = null;
 let saveDraftTimeout = null;
 let isJournalListOpen = false;
@@ -69,17 +71,19 @@ async function loadJournals() {
         const before = journalsData.find(entry => entry.id === selectedId);
         const title = document.getElementById('journal-title').value;
         const content = getJournalContent();
-        const hasChanges = title !== String(before?.title ?? '') || content !== String(before?.content ?? '');
+        const preserveEditor = selectedId === null
+            ? isCreatingJournalEntry || title !== DEFAULT_JOURNAL_TITLE || content !== ''
+            : !before || title !== String(before.title ?? '') || content !== String(before.content ?? '');
         journalsData = journals || [];
         journalsSha = sha;
-        if (!hasChanges && selectedId !== null) {
+        if (!preserveEditor && selectedId !== null) {
             if (journalsData.some(entry => entry.id === selectedId)) {
                 loadJournalEntry(selectedId);
             } else {
                 clearEditor();
             }
         }
-        renderJournals(!hasChanges);
+        renderJournals(!preserveEditor);
 
         if (isCache) {
             // Tasks側と重複を避けるため、ここではクラス付与のみ行う
@@ -181,6 +185,7 @@ function loadJournalEntry(entryId) {
     if (!entry) return;
 
     currentEditingEntryId = entryId;
+    isCreatingJournalEntry = false;
     isJournalListOpen = false;
     document.getElementById('journal-title').value = String(entry.title ?? '');
     if (easyMDE) {
@@ -201,7 +206,8 @@ function loadJournalEntry(entryId) {
  */
 function clearEditor() {
     currentEditingEntryId = null;
-    document.getElementById('journal-title').value = '';
+    isCreatingJournalEntry = false;
+    document.getElementById('journal-title').value = DEFAULT_JOURNAL_TITLE;
     if (easyMDE) {
         easyMDE.value('');
     } else {
@@ -214,10 +220,9 @@ function clearEditor() {
  * 新規エントリ作成
  */
 function createNewEntry() {
-    clearEditor();
     isJournalListOpen = false;
-    document.getElementById('journal-title').value = 'Daily Log';
-    updateJournalLayoutState();
+    clearEditor();
+    isCreatingJournalEntry = true;
     if (easyMDE) {
         easyMDE.codemirror.focus();
     } else {
@@ -238,10 +243,10 @@ async function saveJournal() {
     const titleInput = document.getElementById('journal-title');
     const rawTitle = titleInput.value;
     const rawContent = getJournalContent();
-    const title = rawTitle.trim();
+    const title = rawTitle.trim() || DEFAULT_JOURNAL_TITLE;
     const content = rawContent;
-    if (!title || !content.trim()) {
-        showToast('タイトルと内容を入力してください', 'warning');
+    if (!content.trim()) {
+        showToast('内容を入力してください', 'warning');
         return;
     }
 
@@ -266,6 +271,7 @@ async function saveJournal() {
     }
     if (currentEditingEntryId === editingId && currentDate === date) {
         currentEditingEntryId = saved.id;
+        isCreatingJournalEntry = false;
         if (titleInput.value === rawTitle && getJournalContent() === rawContent) {
             titleInput.value = title;
             discardJournalDraft(editingId);
@@ -355,7 +361,7 @@ function saveDraft() {
     const title = document.getElementById('journal-title').value;
     const content = getJournalContent();
     const entry = journalsData.find(item => item.id === currentEditingEntryId);
-    if (!title && !content) return;
+    if (!content && (!title || (currentEditingEntryId === null && title === DEFAULT_JOURNAL_TITLE))) return;
     if (entry && title === entry.title && content === entry.content) {
         discardJournalDraft(currentEditingEntryId);
         return;
@@ -411,7 +417,7 @@ function printJournal() {
     const title = document.getElementById('journal-title').value.trim();
     const content = getJournalContent();
     
-    titleEl.textContent = title || 'Untitled Journal';
+    titleEl.textContent = title || DEFAULT_JOURNAL_TITLE;
     
     SafeRender.renderMarkdownInto(contentEl, content, { journalMath: true });
     
@@ -441,14 +447,15 @@ function checkDraft() {
     if (now - draft.timestamp < 24 * 60 * 60 * 1000) {
         const timeStr = new Date(draft.timestamp).toLocaleTimeString();
         if (confirm(`未保存の下書き（${timeStr}）があります。復元しますか？`)) {
-            document.getElementById('journal-title').value = draft.title;
+            document.getElementById('journal-title').value = draft.title ?? DEFAULT_JOURNAL_TITLE;
             if (easyMDE) easyMDE.value(draft.content);
             else document.getElementById('journal-content').value = draft.content;
             if (draft.date) {
                 currentDate = draft.date;
                 document.getElementById('journal-date').value = currentDate;
             }
-            currentEditingEntryId = draft.entryId;
+            currentEditingEntryId = draft.entryId ?? null;
+            isCreatingJournalEntry = currentEditingEntryId === null;
             isJournalListOpen = false;
             updateJournalLayoutState();
         } else {
@@ -459,6 +466,7 @@ function checkDraft() {
 
 // イベントリスナー
 document.addEventListener('DOMContentLoaded', () => {
+    document.getElementById('journal-title').value = DEFAULT_JOURNAL_TITLE;
     document.getElementById('journal-date').value = currentDate;
     document.getElementById('journal-date').addEventListener('change', onDateChange);
     document.getElementById('prev-day').addEventListener('click', () => changeDate(-1));

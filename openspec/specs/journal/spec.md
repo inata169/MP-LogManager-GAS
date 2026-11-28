@@ -18,6 +18,13 @@ The Web App SHALL support multiple journal entries for the same date, each with 
 - **WHEN** a new Journal entry is saved
 - **THEN** the saved entry includes an ID, date, title, content, and created_at timestamp.
 
+### Requirement: Default Journal Title
+The Journal SHALL offer the title `Daily Log` for an empty day or a new entry. A save with nonblank content and a blank title SHALL use the same default.
+
+#### Scenario: Saving a quick memo
+- **WHEN** the user opens an empty day, types a memo, and saves
+- **THEN** the entry is saved as `Daily Log` unless the user supplied another title.
+
 ### Requirement: Journal Rich Editor
 The Web App SHALL provide a WYSIWYG rich text editor for writing journal entries with integrated Markdown support.
 

@@ -1,6 +1,11 @@
-# Todo List - Current Status (2026-11-28)
+# Todo List - Current Status (2026-11-29)
 
 ## Completed
+- [x] **v2.4.1 Web App fixes**
+  - [x] Keep Journal save notices away from the New Entry button and allow clicks through notices.
+  - [x] Default an empty Journal entry to `Daily Log`.
+  - [x] Support Ctrl+S and Command+S in the Journal and Task editors.
+
 - [x] **v2.4.0 implementation**
   - [x] Added Journal math in both preview modes and print.
   - [x] Added UTF-8 byte-based Drive splitting, migration backup and search across all parts.
@@ -102,8 +107,9 @@
 
 ## High Priority (Next)
 - [ ] **v2.4.0 release**
+  - [x] Publish and verify GitHub Pages and publish the v2.4.0 tag and GitHub Release.
   - [ ] Verify migration, reload and search in GAS with disposable Drive data and test on a physical iPhone.
-  - [ ] Publish the tag/GitHub Release and archive the completed OpenSpec change after deployment.
+  - [ ] Archive the completed OpenSpec change after production GAS deployment.
 
 - [ ] **Future data work**
   - [ ] Stable Calendar event matching.

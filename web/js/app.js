@@ -18,10 +18,11 @@ const MODAL_FOCUSABLE_SELECTOR = [
 
 // アプリ初期化
 document.addEventListener('DOMContentLoaded', async () => {
-    console.log('MP-LogManager Web App v2.4.0 loading...');
+    console.log('MP-LogManager Web App v2.4.1 loading...');
     initTheme();
     initNavigation();
     initModals();
+    document.addEventListener('keydown', handleSaveShortcut, { capture: true });
     initRefresh();
     initSettings();
     initSync();
@@ -38,6 +39,20 @@ document.addEventListener('DOMContentLoaded', async () => {
         loadJournals()
     ]);
 });
+
+function handleSaveShortcut(event) {
+    if (event.isComposing || event.altKey || event.shiftKey
+        || event.ctrlKey === event.metaKey || event.key.toLowerCase() !== 's') return;
+
+    if (!activeModal && !document.activeElement?.closest('.journal-editor')) return;
+    const button = activeModal
+        ? activeModal.querySelector('#save-task')
+        : document.querySelector('#journal-view.active #save-journal');
+    if (!button?.getClientRects().length) return;
+
+    event.preventDefault();
+    if (!event.repeat && !button.disabled) button.click();
+}
 
 /**
  * テーマ初期化
