@@ -734,6 +734,19 @@ body.modal-open {
     margin-top: 12px;
 }
 
+.journal-save-feedback:not(:empty) {
+    margin-top: 8px;
+    padding: 8px 10px;
+    border-inline-start: 3px solid var(--primary-color);
+    background: var(--bg-primary);
+    font-size: 0.9rem;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+}
+
+.journal-save-feedback[data-state="warning"] { border-inline-start-color: var(--warning-color); }
+.journal-save-feedback[data-state="error"] { border-inline-start-color: var(--danger-color); }
+
 /* Journal Split View Layout */
 .journal-layout-container {
     display: flex;

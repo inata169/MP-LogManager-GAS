@@ -3,16 +3,16 @@
  * GAS data uses DataAPI's separate offline cache.
  */
 const CACHE_PREFIX = 'mp-logmanager-gas-';
-const CACHE_NAME = CACHE_PREFIX + 'v2-4-1';
+const CACHE_NAME = CACHE_PREFIX + 'v2-4-2';
 const appPaths = [
     './',
     'index.html',
-    'css/style.css?v=2.4.1',
-    'js/app.js?v=2.4.1',
-    'js/api.js?v=2.4.1',
-    'js/safe-render.js?v=2.4.1',
-    'js/tasks.js?v=2.4.1',
-    'js/journal.js?v=2.4.1',
+    'css/style.css?v=2.4.2',
+    'js/app.js?v=2.4.2',
+    'js/api.js?v=2.4.2',
+    'js/safe-render.js?v=2.4.2',
+    'js/tasks.js?v=2.4.2',
+    'js/journal.js?v=2.4.2',
     'vendor/dompurify/purify.min.js',
     'vendor/marked/marked.umd.js',
     'vendor/katex/katex.min.js',
@@ -31,7 +31,7 @@ const appUrls = new Set(appPaths.map(path => new URL(path, self.registration.sco
 
 self.addEventListener('install', event => {
     event.waitUntil(caches.open(CACHE_NAME)
-        .then(cache => cache.addAll(appPaths))
+        .then(cache => cache.addAll([...appUrls].map(url => new Request(url, { cache: 'reload' }))))
         .then(() => self.skipWaiting()));
 });
 
@@ -47,7 +47,9 @@ self.addEventListener('fetch', event => {
     event.respondWith((async () => {
         const cache = await caches.open(CACHE_NAME);
         try {
-            const response = await fetch(request);
+            const response = request.mode === 'navigate'
+                ? await fetch(request, { cache: 'no-cache' })
+                : await fetch(request);
             if (response.ok) {
                 try {
                     await cache.put(request, response.clone());

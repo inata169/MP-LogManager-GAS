@@ -1,6 +1,10 @@
 # Todo List - Current Status (2026-11-29)
 
 ## Completed
+- [x] **v2.4.2 Journal save feedback**
+  - [x] Display save results and size warnings below the editor actions.
+  - [x] Refresh the PWA shell and cache when deploying the new Web App.
+
 - [x] **v2.4.1 Web App fixes**
   - [x] Keep Journal save notices away from the New Entry button and allow clicks through notices.
   - [x] Default an empty Journal entry to `Daily Log`.

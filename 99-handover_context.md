@@ -1,6 +1,8 @@
 # Handover Context - 2026-11-29
 
 ## Current Status
+The v2.4.2 Web App places Journal save status and size warnings below the editor actions. The service worker revalidates the HTML on online navigation and reloads assets when installing a new cache.
+
 The Web App v2.4.1 follow-up addresses the Journal notification position and default title, and adds keyboard saving to Journal and Tasks. The v2.4.0 tag and GitHub Release are available from commit `6f07081`.
 
 Both production GAS web apps run Apps Script version 5, with their existing URLs, execution identity, and access settings. The project retains its existing Drive file IDs and sync functions. The verified backup folder in the owner's Drive has the prefix `MP-LogManager backup v2.4.0`. The next qualifying save will migrate each live collection. `docs/DRIVE_STORAGE.md` covers the storage and recovery paths.

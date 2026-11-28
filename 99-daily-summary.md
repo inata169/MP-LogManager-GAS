@@ -1,5 +1,11 @@
 # Daily Summary - 2026-11-29
 
+## v2.4.2 Journal Save Feedback
+
+- Moved Journal save results and size warnings into the editor layout below the buttons.
+- Revalidate the app shell during online navigation and bypass the HTTP cache when building a new PWA cache.
+- Chromium verified the v2.4.1-to-v2.4.2 PWA update and offline startup. A synthetic multi-megabyte Journal confirmed the New Entry button remained clickable with the size warning visible at desktop and mobile widths.
+
 ## v2.4.1 Web App Follow-up
 
 - Moved Journal notices below the header and kept passive notices from intercepting clicks.

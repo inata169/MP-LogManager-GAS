@@ -222,6 +222,7 @@ function clearEditor() {
 function createNewEntry() {
     isJournalListOpen = false;
     clearEditor();
+    showJournalSaveFeedback('');
     isCreatingJournalEntry = true;
     if (easyMDE) {
         easyMDE.codemirror.focus();
@@ -230,13 +231,20 @@ function createNewEntry() {
     }
 }
 
+function showJournalSaveFeedback(message, state = 'info', sizeWarning = '') {
+    const feedback = document.getElementById('journal-save-feedback');
+    if (!feedback) return;
+    feedback.dataset.state = state;
+    feedback.textContent = sizeWarning ? `${message}\n${sizeWarning}` : message;
+}
+
 /**
  * Journal保存
  */
 async function saveJournal() {
     if (journalWritePending) return;
     if (!DataAPI.canWrite('journals')) {
-        showToast(DataAPI.readOnlyMessage('journals'), 'warning');
+        showJournalSaveFeedback(DataAPI.readOnlyMessage('journals'), 'warning');
         saveDraft();
         return;
     }
@@ -246,7 +254,7 @@ async function saveJournal() {
     const title = rawTitle.trim() || DEFAULT_JOURNAL_TITLE;
     const content = rawContent;
     if (!content.trim()) {
-        showToast('内容を入力してください', 'warning');
+        showJournalSaveFeedback('内容を入力してください', 'warning');
         return;
     }
 
@@ -289,26 +297,22 @@ async function saveJournals(nextEntries) {
     journalWritePending = true;
     try {
         showLoading(true);
-        showToast('Saving journal to GAS...', 'info', 1200);
+        showJournalSaveFeedback('Journal を保存しています…');
         const result = await DataAPI.updateJournals(nextEntries);
         journalsData = nextEntries;
         if (result.content && result.content.sha) {
             journalsSha = result.content.sha;
         }
-        if (DataAPI.isUnconfirmedSaveResult(result)) {
-            showToast('Journal save request sent, but GAS did not confirm persistence. Reload to verify.', 'warning', 6500);
-        } else {
-            showToast('Journal saved.', 'success', 1800);
-        }
-
-        const sizeWarning = DataAPI.getLargeDataWarning('journals');
-        if (sizeWarning) {
-            showToast(sizeWarning, 'warning', 6000);
-        }
+        const unconfirmed = DataAPI.isUnconfirmedSaveResult(result);
+        const sizeWarning = DataAPI.getLargeDataWarning('journals') || '';
+        const message = unconfirmed
+            ? '保存リクエストを送りました。更新ボタンで反映を確認してください。'
+            : 'Journal を保存しました。';
+        showJournalSaveFeedback(message, unconfirmed || sizeWarning ? 'warning' : 'success', sizeWarning);
         return true;
     } catch (error) {
         console.error('Failed to save journals:', error);
-        showToast('Journalの保存に失敗しました', 'error');
+        showJournalSaveFeedback('Journal の保存に失敗しました。', 'error');
         return false;
     } finally {
         journalWritePending = false;
@@ -531,7 +535,7 @@ document.addEventListener('DOMContentLoaded', () => {
 async function deleteJournalEntry(entryId) {
     if (journalWritePending) return;
     if (!DataAPI.canWrite('journals')) {
-        showToast(DataAPI.readOnlyMessage('journals'), 'warning');
+        showJournalSaveFeedback(DataAPI.readOnlyMessage('journals'), 'warning');
         return;
     }
     if (!confirm('このエントリを削除してもよろしいですか？')) {
