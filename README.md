@@ -1,6 +1,6 @@
 # MP-LogManager (GAS Edition) 🚀
 
-[![Version](https://img.shields.io/badge/version-2.3.4-orange.svg)](https://github.com/inata169/MP-LogManager-GAS)
+[![Version](https://img.shields.io/badge/version-2.4.0-orange.svg)](https://github.com/inata169/MP-LogManager-GAS)
 [![Security](https://img.shields.io/badge/Data%20Privacy-High-green.svg)](https://docs.google.com/presentation/d/...)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
@@ -27,6 +27,7 @@
 
 ### 📓 Journal (日報・メモ)
 - **Rich Editor**: Markdown、シンタックスハイライト、オートセーブ完結。
+- **数式**: LaTeX の `$E=mc^2$` や `$$…$$` をプレビュー、左右分割表示、印刷に表示できます。
 - **Compact Layout**: PC/iPhone の両方で本文領域を広く使える高密度レイアウト。
 - **iPhone Selection**: 長い日報でも、長押しメニューの「すべてを選択」で本文全体を選択可能。
 - **PDF出力**: iPhone の AirPrint や PC での PDF 保存に最適化した整形機能。
@@ -56,7 +57,8 @@
    - Google 同期を使う場合は、設定で Calendar / Tasks 同期を ON にしたあと、ヘッダーの同期ボタンで手動同期します。タスク保存だけでは Google 側へ反映されません。
 
 3. **データの復旧・移行**
-   - Google Drive 上の JSON ファイルを直接編集することでバックアップや移行が可能です。
+   - 各コレクションは 2 MiB を超えた保存時に自動で分割されます。検索対象は全パーツです。
+   - 既存環境の GAS 更新、バックアップ、復旧方法は [Drive 保存ガイド](docs/DRIVE_STORAGE.md) を参照してください。
 
 ---
 

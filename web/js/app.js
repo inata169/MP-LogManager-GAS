@@ -18,7 +18,7 @@ const MODAL_FOCUSABLE_SELECTOR = [
 
 // アプリ初期化
 document.addEventListener('DOMContentLoaded', async () => {
-    console.log('MP-LogManager Web App v2.3.4 loading...');
+    console.log('MP-LogManager Web App v2.4.0 loading...');
     initTheme();
     initNavigation();
     initModals();
@@ -177,8 +177,7 @@ function initModals() {
         loadingMessage.textContent = '診断中...';
         diagResult.replaceChildren(loadingMessage);
 
-        const tempApi = new GasAPI();
-        tempApi.setUrl(gasUrl);
+        const tempApi = new GasAPI(gasUrl);
 
         try {
             const result = await tempApi.diagnose();
@@ -517,6 +516,10 @@ function initSync() {
         }
         if (isManualSyncRunning) {
             showToast('Google sync is already running.', 'info', 2500);
+            return;
+        }
+        if (isSyncEnabled && !DataAPI.canWrite('tasks')) {
+            showToast(DataAPI.readOnlyMessage('tasks'), 'warning');
             return;
         }
 

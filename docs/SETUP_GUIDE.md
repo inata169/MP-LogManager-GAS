@@ -27,63 +27,9 @@
 1. [Google Apps Script](https://script.google.com/) にアクセス。
 2. 左上の「＋ 新しいプロジェクト」をクリック。
 3. 左上の「無題のプロジェクト」をクリックし、名前を **`MP-LogManager-API`** などに変更。
-4. 元からある `function myFunction() { ... }` をすべて消去し、以下のコードをすべてコピー＆ペーストします。
-
-```javascript
-/**
- * MP-LogManager (GAS Edition) Backend API
- * Google Drive へのデータ保存を担当します。
- */
-
-const FOLDER_NAME = 'MP-LogManager-Data'; // Google Drive 内のフォルダ名
-
-function doGet(e) {
-  const type = e.parameter.type;
-  if (!type) return ContentService.createTextOutput(JSON.stringify({error: 'No type specified'})).setMimeType(ContentService.MimeType.JSON);
-  
-  if (type === 'ping') {
-    return ContentService.createTextOutput(JSON.stringify({status: 'ok'})).setMimeType(ContentService.MimeType.JSON);
-  }
-
-  const fileName = type === 'tasks' ? 'tasks.json' : (type === 'journals' ? 'journals.json' : null);
-  if (!fileName) return ContentService.createTextOutput(JSON.stringify({error: 'Invalid type'})).setMimeType(ContentService.MimeType.JSON);
-
-  const file = getFile(fileName);
-  const content = file.getContentAsString();
-  return ContentService.createTextOutput(content).setMimeType(ContentService.MimeType.JSON);
-}
-
-function doPost(e) {
-  const postData = JSON.parse(e.postData.contents);
-  const type = postData.type;
-  const data = postData.data;
-
-  const fileName = type === 'tasks' ? 'tasks.json' : (type === 'journals' ? 'journals.json' : null);
-  if (!fileName) return ContentService.createTextOutput(JSON.stringify({error: 'Invalid type'})).setMimeType(ContentService.MimeType.JSON);
-
-  const file = getFile(fileName);
-  file.setContent(JSON.stringify(data, null, 2));
-
-  return ContentService.createTextOutput(JSON.stringify({status: 'success'})).setMimeType(ContentService.MimeType.JSON);
-}
-
-function getFile(name) {
-  const folders = DriveApp.getFoldersByName(FOLDER_NAME);
-  let folder;
-  if (folders.hasNext()) {
-    folder = folders.next();
-  } else {
-    folder = DriveApp.createFolder(FOLDER_NAME);
-  }
-
-  const files = folder.getFilesByName(name);
-  if (files.hasNext()) {
-    return files.next();
-  } else {
-    return folder.createFile(name, '[]'); // 空のファイルを作成
-  }
-}
-```
+4. 既定のコードを消し、[保存用の Code.gs](../web/gas/Code.gs) を開いて全体を貼り付けます。
+   - `MP-LogManager-Data` 内に既存のファイルがある場合、`FILES` は空欄で構いません。
+   - 既存のデプロイを更新する場合は、[v2.4.0 更新・復旧手順](DRIVE_STORAGE.md) を参照してください。
 
 5. 右上の「保存」アイコンボタンをクリック。
 
@@ -131,7 +77,7 @@ function getFile(name) {
 ## 💡 よくある質問 (FAQ)
 
 **Q. データの移行はどうすれば良いですか？**
-Drive のフォルダにある `tasks.json` や `journals.json` を PC で開き、中身を直接書き換えるだけで移行できます。
+[Drive のバックアップ・復旧手順](DRIVE_STORAGE.md) を参照してください。
 
 **Q. GitHub 側にデータは残りませんか？**
 はい。ソースコードのみが GitHub にあり、入力されたデータは一切 GitHub を経由せず、あなたの Google Drive とブラウザの間で直接通信されます。

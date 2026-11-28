@@ -48,11 +48,12 @@ API_CONFIG.repo = activeConfig.repo;
  * Google Apps Script API クラス
  */
 class GasAPI {
-    constructor() {
-        this.url = API_CONFIG.gasUrl;
+    constructor(url = API_CONFIG.gasUrl) {
+        this.url = url;
     }
 
     setUrl(url) {
+        if (this.url !== url) DataAPI.collectionReads.clear();
         this.url = url;
         localStorage.setItem('gas_url', url);
         API_CONFIG.gasUrl = url;
@@ -86,29 +87,28 @@ class GasAPI {
 
     async updateData(type, data) {
         if (!this.hasUrl()) throw new Error('GAS URLが設定されていません');
+        const url = this.url;
+        const body = JSON.stringify({ type, data });
 
         try {
             // 診断で CORS OK だったため、mode: 'cors' を試行してレスポンスを受け取れるようにする
-            const response = await this.fetchWithTimeout(this.url, {
+            const response = await this.fetchWithTimeout(url, {
                 method: 'POST',
                 mode: 'cors', // no-cors から変更してレスポンスを読み取れるようにする
                 headers: {
                     'Content-Type': 'text/plain' // GAS doPost は text/plain で受け取るのが安定
                 },
-                body: JSON.stringify({
-                    type: type,
-                    data: data
-                })
+                body
             }, 15000);
 
             if (!response.ok) {
                 // CORS で失敗した場合は no-cors で再試行（フォールバック）
                 console.warn(`POST cors failed (${response.status}), retrying with no-cors...`);
-                await this.fetchWithTimeout(this.url, {
+                await this.fetchWithTimeout(url, {
                     method: 'POST',
                     mode: 'no-cors',
                     headers: { 'Content-Type': 'text/plain' },
-                    body: JSON.stringify({ type: type, data: data })
+                    body
                 }, 15000);
                 return { status: 'requested (fallback)' };
             }
@@ -284,14 +284,28 @@ const gasAPI = new GasAPI();
 const DataAPI = {
     // キャッシュユーティリティ
     _setCache(key, data) {
-        localStorage.setItem(`cache_${key}`, JSON.stringify({
-            data,
-            timestamp: Date.now()
-        }));
+        const cacheKey = `cache_${key}`;
+        try {
+            // Drop the previous snapshot first so a quota error cannot leave stale data behind.
+            localStorage.removeItem(cacheKey);
+            localStorage.setItem(cacheKey, JSON.stringify({
+                url: gasAPI.url,
+                data,
+                timestamp: Date.now()
+            }));
+        } catch (error) {
+            console.warn('Could not store the offline cache:', key, error.name);
+        }
     },
     _getCache(key) {
-        const cached = localStorage.getItem(`cache_${key}`);
-        return cached ? JSON.parse(cached) : null;
+        try {
+            const raw = localStorage.getItem(`cache_${key}`);
+            const cached = raw ? JSON.parse(raw) : null;
+            return cached?.url === gasAPI.url && this._isRecordArray(cached.data) ? cached : null;
+        } catch (error) {
+            console.warn('Could not read the offline cache:', key, error.name);
+            return null;
+        }
     },
     
     lastError: null,
@@ -305,63 +319,76 @@ const DataAPI = {
         console.error('DataAPI Error logged:', error);
     },
 
-    // Tasks
-    async getTasks() {
+    // A collection may only be replaced after reading it from the active deployment.
+    collectionReads: new Map(),
+
+    readOnlyMessage(type) {
+        const label = type === 'tasks' ? 'タスク' : 'ジャーナル';
+        return `${label}を保存・同期するには、接続を確認して更新ボタンで最新データを読み込んでください。`;
+    },
+
+    canWrite(type) {
+        const read = this.collectionReads.get(type);
+        return Boolean(read?.ready && read.url === gasAPI.url);
+    },
+
+    _isRecordArray(data) {
+        return Array.isArray(data) && data.every(item => item && typeof item === 'object' && !Array.isArray(item));
+    },
+
+    async _getCollection(type) {
+        const read = { url: gasAPI.url, ready: false };
+        this.collectionReads.set(type, read);
         try {
-            const data = await gasAPI.fetchData('tasks');
-            this._setCache('tasks', data);
-            return { tasks: data, sha: null, isCache: false };
+            const data = await gasAPI.fetchData(type);
+            if (this.collectionReads.get(type) !== read) throw new Error('新しい読み込みを優先します。');
+            if (!this._isRecordArray(data)) {
+                throw new Error('GAS が返したデータの形式を確認してください。');
+            }
+            this._setCache(type, data);
+            read.ready = true;
+            return { [type]: data, sha: null, isCache: false };
         } catch (error) {
+            if (this.collectionReads.get(type) !== read) throw error;
             this._setLastError(error);
-            const cached = this._getCache('tasks');
+            const cached = this._getCache(type);
             if (cached) {
-                console.warn('Using cached tasks due to error:', error);
-                return { tasks: cached.data, sha: null, isCache: true, error: error.message };
+                console.warn(`Using cached ${type} due to error:`, error);
+                return { [type]: cached.data, sha: null, isCache: true, error: error.message };
             }
             throw error;
         }
     },
-    async updateTasks(tasks) {
-        const result = await gasAPI.updateData('tasks', tasks);
-        this._setCache('tasks', tasks); // 更新成功(リクエスト送信)時もキャッシュを更新
+
+    async _updateCollection(type, data) {
+        if (!this.canWrite(type)) throw new Error(this.readOnlyMessage(type));
+        const read = this.collectionReads.get(type);
+        const result = await gasAPI.updateData(type, data);
+        if (this.collectionReads.get(type) === read && !this.isUnconfirmedSaveResult(result)) {
+            this._setCache(type, data);
+        }
         return result;
     },
 
-    // Journals
-    async getJournals() {
-        try {
-            const data = await gasAPI.fetchData('journals');
-            this._setCache('journals', data);
-            return { journals: data, sha: null, isCache: false };
-        } catch (error) {
-            this._setLastError(error);
-            const cached = this._getCache('journals');
-            if (cached) {
-                console.warn('Using cached journals due to error:', error);
-                return { journals: cached.data, sha: null, isCache: true, error: error.message };
-            }
-            throw error;
-        }
-    },
-    async updateJournals(journals) {
-        const result = await gasAPI.updateData('journals', journals);
-        this._setCache('journals', journals);
-        return result;
-    },
+    getTasks() { return this._getCollection('tasks'); },
+    updateTasks(tasks) { return this._updateCollection('tasks', tasks); },
+    getJournals() { return this._getCollection('journals'); },
+    updateJournals(journals) { return this._updateCollection('journals', journals); },
 
     // Sync
     async syncCalendar(tasks) {
+        if (!this.canWrite('tasks')) throw new Error(this.readOnlyMessage('tasks'));
         // [Optimization] 個別に同期OFF設定されているタスク、および完了済みタスクを除外
         const syncTasks = tasks.filter(t => t.sync_calendar !== false && t.status !== 'DONE');
         return await gasAPI.updateData('sync_calendar', syncTasks);
     },
     async syncGTasks(tasks) {
+        if (!this.canWrite('tasks')) throw new Error(this.readOnlyMessage('tasks'));
         // [Optimization] 同様にフィルタリング
         const activeTasks = tasks.filter(t => t.status !== 'DONE');
         return await gasAPI.updateData('sync_gtasks', activeTasks);
     }
 };
-
 DataAPI.SIZE_WARNING_BYTES = 500 * 1024;
 DataAPI.SIZE_HIGH_WARNING_BYTES = 1.5 * 1024 * 1024;
 DataAPI.SIZE_CRITICAL_BYTES = 3 * 1024 * 1024;
@@ -400,7 +427,7 @@ DataAPI.getLargeDataWarning = function(type) {
     const metric = this.lastMetrics;
     if (!metric || metric.type !== type || !metric.jsonBytes) return null;
     if (metric.jsonBytes >= this.SIZE_CRITICAL_BYTES) {
-        return `${type} data is about ${metric.jsonKB} KB. Save/load may become unreliable; consider cleanup or future archiving.`;
+        return `${type} の送信データは約 ${metric.jsonKB} KB です。通信環境によっては保存や読み込みに時間がかかります。`;
     }
     if (metric.jsonBytes >= this.SIZE_HIGH_WARNING_BYTES) {
         return `${type} data is about ${metric.jsonKB} KB. Save/load may be noticeably slower.`;
@@ -481,14 +508,4 @@ gasAPI.updateData = async function(type, data) {
         });
         throw error;
     }
-};
-
-DataAPI.syncCalendar = async function(tasks) {
-    const syncTasks = tasks.filter(t => t.sync_calendar !== false && t.status !== 'DONE');
-    return await gasAPI.updateData('sync_calendar', syncTasks);
-};
-
-DataAPI.syncGTasks = async function(tasks) {
-    const activeTasks = tasks.filter(t => t.status !== 'DONE');
-    return await gasAPI.updateData('sync_gtasks', activeTasks);
 };

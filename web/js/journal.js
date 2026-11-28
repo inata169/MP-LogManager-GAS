@@ -4,11 +4,19 @@
 
 let journalsData = [];
 let journalsSha = '';
-let currentDate = new Date().toISOString().split('T')[0];
+let currentDate = formatLocalJournalDate(new Date());
 let currentEditingEntryId = null;
 let easyMDE = null;
 let saveDraftTimeout = null;
 let isJournalListOpen = false;
+let journalWritePending = false;
+
+function formatLocalJournalDate(date) {
+    const year = String(date.getFullYear()).padStart(4, '0');
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+}
 
 /**
  * iOSのネイティブな「すべてを選択」がJournal全文を対象にできるようにする。
@@ -57,9 +65,21 @@ async function loadJournals() {
     try {
         showLoading(true);
         const { journals, sha, isCache, error } = await DataAPI.getJournals();
+        const selectedId = currentEditingEntryId;
+        const before = journalsData.find(entry => entry.id === selectedId);
+        const title = document.getElementById('journal-title').value;
+        const content = getJournalContent();
+        const hasChanges = title !== String(before?.title ?? '') || content !== String(before?.content ?? '');
         journalsData = journals || [];
         journalsSha = sha;
-        renderJournals();
+        if (!hasChanges && selectedId !== null) {
+            if (journalsData.some(entry => entry.id === selectedId)) {
+                loadJournalEntry(selectedId);
+            } else {
+                clearEditor();
+            }
+        }
+        renderJournals(!hasChanges);
 
         if (isCache) {
             // Tasks側と重複を避けるため、ここではクラス付与のみ行う
@@ -76,7 +96,7 @@ async function loadJournals() {
 /**
  * Journals表示
  */
-function renderJournals() {
+function renderJournals(selectDefault = true) {
     const container = document.getElementById('journal-entries');
     const searchQuery = document.getElementById('journal-search')?.value.toLowerCase() || '';
     
@@ -97,7 +117,7 @@ function renderJournals() {
         emptyMessage.className = 'journal-empty-message';
         emptyMessage.textContent = searchQuery ? '検索結果が見つかりません' : 'この日のエントリはありません';
         container.replaceChildren(emptyMessage);
-        if (!searchQuery) clearEditor();
+        if (!searchQuery && selectDefault) clearEditor();
         updateJournalLayoutState();
         return;
     }
@@ -106,8 +126,8 @@ function renderJournals() {
     entries.forEach(entry => fragment.appendChild(createJournalEntryElement(entry, Boolean(searchQuery))));
     container.replaceChildren(fragment);
 
-    // 最初のエントリを自動選択 (検索時以外または以前の選択がない場合)
-    if (!currentEditingEntryId && entries.length > 0) {
+    // 日付を開いたときだけ最初のエントリを選ぶ。
+    if (selectDefault && currentEditingEntryId === null) {
         loadJournalEntry(entries[0].id);
     } else {
         updateJournalLayoutState();
@@ -209,49 +229,63 @@ function createNewEntry() {
  * Journal保存
  */
 async function saveJournal() {
-    const title = document.getElementById('journal-title').value.trim();
-    let content = easyMDE ? easyMDE.value().trim() : document.getElementById('journal-content').value.trim();
-
-    // Gemini特有の引用タグを除去
-    content = sanitizeGeminiContent(content);
-    if (easyMDE) easyMDE.value(content); // エディタ側も更新しておくと親切
-
-    if (!title || !content) {
+    if (journalWritePending) return;
+    if (!DataAPI.canWrite('journals')) {
+        showToast(DataAPI.readOnlyMessage('journals'), 'warning');
+        saveDraft();
+        return;
+    }
+    const titleInput = document.getElementById('journal-title');
+    const rawTitle = titleInput.value;
+    const rawContent = getJournalContent();
+    const title = rawTitle.trim();
+    const content = rawContent;
+    if (!title || !content.trim()) {
         showToast('タイトルと内容を入力してください', 'warning');
         return;
     }
 
-    if (currentEditingEntryId) {
-        // 更新
-        const entry = journalsData.find(j => j.id === currentEditingEntryId);
-        entry.title = title;
-        entry.content = content;
-    } else {
-        // 新規追加
-        const newId = Math.max(...journalsData.map(j => j.id), 0) + 1;
-        journalsData.push({
-            id: newId,
-            date: currentDate,
-            title,
-            content,
-            created_at: new Date().toISOString()
-        });
-        currentEditingEntryId = newId;
+    const editingId = currentEditingEntryId;
+    const date = currentDate;
+    const existing = journalsData.find(entry => entry.id === editingId);
+    if (editingId !== null && !existing &&
+        !confirm('元のエントリが見つかりません。この内容を選択中の日付に新規保存しますか？')) {
+        return;
     }
+    const saved = existing ? { ...existing, title, content } : {
+        id: journalsData.reduce((max, entry) => Math.max(max, Number(entry.id) || 0), 0) + 1,
+        date, title, content, created_at: new Date().toISOString()
+    };
+    const nextEntries = existing
+        ? journalsData.map(entry => entry === existing ? saved : entry)
+        : [...journalsData, saved];
 
-    // 保存成功したら下書きを消去
-    localStorage.removeItem('journal_draft');
-    await saveJournals();
+    if (!await saveJournals(nextEntries)) {
+        saveDraft();
+        return;
+    }
+    if (currentEditingEntryId === editingId && currentDate === date) {
+        currentEditingEntryId = saved.id;
+        if (titleInput.value === rawTitle && getJournalContent() === rawContent) {
+            titleInput.value = title;
+            discardJournalDraft(editingId);
+        } else {
+            saveDraft();
+        }
+    }
+    renderJournals(false);
 }
 
 /**
- * Journals保存（GitHub API）
+ * GAS に受け付けられた内容だけを一覧に反映する。
  */
-async function saveJournals() {
+async function saveJournals(nextEntries) {
+    journalWritePending = true;
     try {
         showLoading(true);
         showToast('Saving journal to GAS...', 'info', 1200);
-        const result = await DataAPI.updateJournals(journalsData);
+        const result = await DataAPI.updateJournals(nextEntries);
+        journalsData = nextEntries;
         if (result.content && result.content.sha) {
             journalsSha = result.content.sha;
         }
@@ -265,11 +299,13 @@ async function saveJournals() {
         if (sizeWarning) {
             showToast(sizeWarning, 'warning', 6000);
         }
-        renderJournals();
+        return true;
     } catch (error) {
         console.error('Failed to save journals:', error);
         showToast('Journalの保存に失敗しました', 'error');
+        return false;
     } finally {
+        journalWritePending = false;
         showLoading(false);
     }
 }
@@ -278,9 +314,9 @@ async function saveJournals() {
  * 日付変更
  */
 function changeDate(days) {
-    const date = new Date(currentDate);
+    const date = new Date(`${currentDate}T12:00:00`);
     date.setDate(date.getDate() + days);
-    currentDate = date.toISOString().split('T')[0];
+    currentDate = formatLocalJournalDate(date);
     document.getElementById('journal-date').value = currentDate;
     currentEditingEntryId = null;
     isJournalListOpen = false;
@@ -291,32 +327,55 @@ function changeDate(days) {
  * 日付入力変更
  */
 function onDateChange() {
-    currentDate = document.getElementById('journal-date').value;
+    const input = document.getElementById('journal-date');
+    if (!input.value) {
+        input.value = currentDate;
+        return;
+    }
+    currentDate = input.value;
     currentEditingEntryId = null;
     isJournalListOpen = false;
     renderJournals();
 }
 
-/**
- * 下書きを保存 (Debounced)
- */
+function getJournalContent() {
+    return easyMDE ? easyMDE.value() : document.getElementById('journal-content').value;
+}
+
+function discardJournalDraft(entryId) {
+    try {
+        const draft = JSON.parse(localStorage.getItem('journal_draft'));
+        if (draft && draft.entryId === entryId) localStorage.removeItem('journal_draft');
+    } catch (error) {
+        console.warn('Could not clear journal draft:', error);
+    }
+}
+
 function saveDraft() {
-    if (!easyMDE) return;
-    
     const title = document.getElementById('journal-title').value;
-    const content = easyMDE.value();
-    
-    // 中身が空なら保存しない
+    const content = getJournalContent();
+    const entry = journalsData.find(item => item.id === currentEditingEntryId);
     if (!title && !content) return;
+    if (entry && title === entry.title && content === entry.content) {
+        discardJournalDraft(currentEditingEntryId);
+        return;
+    }
 
     const draft = {
         title,
         content,
+        date: currentDate,
         timestamp: new Date().getTime(),
         entryId: currentEditingEntryId
     };
     
-    localStorage.setItem('journal_draft', JSON.stringify(draft));
+    try {
+        localStorage.setItem('journal_draft', JSON.stringify(draft));
+    } catch (error) {
+        console.warn('Failed to store journal draft:', error);
+        showToast('端末に下書きを保存できません。画面を閉じる前に本文をコピーしてください。', 'warning');
+        return;
+    }
     
     const status = document.getElementById('draft-status');
     if (status) {
@@ -336,8 +395,6 @@ function saveDraft() {
  * 印刷処理
  */
 function printJournal() {
-    if (!easyMDE) return;
-    
     // 印刷用エリアを取得
     const printArea = document.getElementById('print-area');
     if (!printArea) return;
@@ -352,12 +409,11 @@ function printJournal() {
     
     // タイトルと内容を取得してサニタイズ
     const title = document.getElementById('journal-title').value.trim();
-    let content = easyMDE.value().trim();
-    content = sanitizeGeminiContent(content); 
+    const content = getJournalContent();
     
     titleEl.textContent = title || 'Untitled Journal';
     
-    SafeRender.renderMarkdownInto(contentEl, content);
+    SafeRender.renderMarkdownInto(contentEl, content, { journalMath: true });
     
     // iOS Safari のレンダリング遅延対策として、少し待機してから印刷
     requestAnimationFrame(() => {
@@ -371,10 +427,14 @@ function printJournal() {
  * 下書きの確認と復元
  */
 function checkDraft() {
-    const draftJson = localStorage.getItem('journal_draft');
-    if (!draftJson) return;
-    
-    const draft = JSON.parse(draftJson);
+    let draft;
+    try {
+        draft = JSON.parse(localStorage.getItem('journal_draft'));
+    } catch (error) {
+        console.warn('Could not read journal draft:', error);
+        return;
+    }
+    if (!draft) return;
     const now = new Date().getTime();
     
     // 24時間以内の下書きがあれば確認
@@ -382,7 +442,12 @@ function checkDraft() {
         const timeStr = new Date(draft.timestamp).toLocaleTimeString();
         if (confirm(`未保存の下書き（${timeStr}）があります。復元しますか？`)) {
             document.getElementById('journal-title').value = draft.title;
-            easyMDE.value(draft.content);
+            if (easyMDE) easyMDE.value(draft.content);
+            else document.getElementById('journal-content').value = draft.content;
+            if (draft.date) {
+                currentDate = draft.date;
+                document.getElementById('journal-date').value = currentDate;
+            }
             currentEditingEntryId = draft.entryId;
             isJournalListOpen = false;
             updateJournalLayoutState();
@@ -391,17 +456,6 @@ function checkDraft() {
         }
     }
 }
-
-/**
- * Gemini特有の引用タグを除去する
- */
-function sanitizeGeminiContent(text) {
-    if (!text) return text;
-    // [cite_start] と [cite: ...] を除去
-    return text.replace(/\[cite_start\]/g, '').replace(/\[cite:.*?\]/g, '');
-}
-
-    // Preprocessing and parsing logic removed, handled by EasyMDE now.
 
 // イベントリスナー
 document.addEventListener('DOMContentLoaded', () => {
@@ -420,15 +474,22 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
     
+    let autoSaveTimer;
+    function scheduleDraft() {
+        clearTimeout(autoSaveTimer);
+        autoSaveTimer = setTimeout(saveDraft, 5000);
+    }
     if (typeof EasyMDE !== 'undefined') {
         easyMDE = new EasyMDE({
             element: document.getElementById('journal-content'),
             spellChecker: false,
+            autoDownloadFontAwesome: false,
+            sideBySideFullscreen: false,
             hideIcons: ['guide'],
             showIcons: ['code', 'table', 'horizontal-rule', 'strikethrough'],
             status: false,
             minHeight: '250px',
-            previewRender: text => SafeRender.markdownToSafeHtml(text).html,
+            previewRender: text => SafeRender.markdownToSafeHtml(text, { journalMath: true }).html,
             renderingConfig: {
                 singleLineBreaks: true,
                 codeSyntaxHighlighting: true // highlight.js を有効化
@@ -438,27 +499,20 @@ document.addEventListener('DOMContentLoaded', () => {
         configureIOSNativeSelection(easyMDE.codemirror);
 
         // 変更を監視してオートセーブ (5秒ごと)
-        let autoSaveTimer = null;
-        easyMDE.codemirror.on('change', () => {
-            if (autoSaveTimer) clearTimeout(autoSaveTimer);
-            autoSaveTimer = setTimeout(saveDraft, 5000);
+        easyMDE.codemirror.on('change', (editor, change) => {
+            if (change.origin !== 'setValue') scheduleDraft();
         });
-
-        const titleInput = document.getElementById('journal-title');
-        titleInput.addEventListener('input', () => {
-            if (autoSaveTimer) clearTimeout(autoSaveTimer);
-            autoSaveTimer = setTimeout(saveDraft, 5000);
-        });
-
-        // 下書きチェック
-        setTimeout(checkDraft, 1000);
+    } else {
+        document.getElementById('journal-content').addEventListener('input', scheduleDraft);
     }
+    document.getElementById('journal-title').addEventListener('input', scheduleDraft);
+    checkDraft();
 
     // 検索イベント
     const journalSearch = document.getElementById('journal-search');
     if (journalSearch) {
         journalSearch.addEventListener('input', () => {
-            renderJournals();
+            renderJournals(false);
         });
     }
 });
@@ -467,22 +521,21 @@ document.addEventListener('DOMContentLoaded', () => {
  * Journal削除
  */
 async function deleteJournalEntry(entryId) {
+    if (journalWritePending) return;
+    if (!DataAPI.canWrite('journals')) {
+        showToast(DataAPI.readOnlyMessage('journals'), 'warning');
+        return;
+    }
     if (!confirm('このエントリを削除してもよろしいですか？')) {
         return;
     }
 
-    try {
-        journalsData = journalsData.filter(j => j.id !== entryId);
-        
-        if (currentEditingEntryId === entryId) {
-            isJournalListOpen = true;
-            clearEditor();
-        }
-        
-        await saveJournals();
-        console.log('Journal entry deleted:', entryId);
-    } catch (error) {
-        console.error('Failed to delete journal entry:', error);
-        showToast('削除に失敗しました', 'error');
+    if (!await saveJournals(journalsData.filter(entry => entry.id !== entryId))) return;
+    discardJournalDraft(entryId);
+    const deletedSelection = currentEditingEntryId === entryId;
+    if (deletedSelection) {
+        isJournalListOpen = true;
+        clearEditor();
     }
+    renderJournals(deletedSelection);
 }

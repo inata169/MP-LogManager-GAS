@@ -1,6 +1,12 @@
-# Todo List - Current Status (2026-09-07)
+# Todo List - Current Status (2026-11-28)
 
 ## Completed
+- [x] **v2.4.0 implementation**
+  - [x] Added Journal math in both preview modes and print.
+  - [x] Added UTF-8 byte-based Drive splitting, migration backup and search across all parts.
+  - [x] Fixed Journal date and draft handling, Task sorting fallback, and data cache failures.
+  - [x] Documented GAS upgrade, backup and recovery.
+
 - [x] **v2.3.4 Web security and accessibility** (released 2026-09-07)
   - [x] Centralized Task/Journal Markdown behind one DOMPurify-required, fail-closed renderer.
   - [x] Replaced data-derived list, diagnostics, toast, and inline-event HTML construction with DOM text APIs and listeners.
@@ -95,11 +101,15 @@
   - [x] Moved persistence from GitHub data files to Google Drive through GAS.
 
 ## High Priority (Next)
-- [ ] **v2.3.5+ planning**
+- [ ] **v2.4.0 release**
+  - [ ] Verify migration, reload and search in GAS with disposable Drive data and test on a physical iPhone.
+  - [ ] Publish the tag/GitHub Release and archive the completed OpenSpec change after deployment.
+
+- [ ] **Future data work**
   - [ ] Stable Calendar event matching.
   - [ ] Calendar event ID persistence.
   - [ ] Upsert/deduplication improvements.
-  - [ ] JSON splitting, differential save, or archive migration, based on metrics.
+  - [ ] Consider differential save or archive migration based on measured total payload sizes.
 
 - [ ] **UI/PWA follow-up**
   - [ ] Mobile Journal Markdown display tuning.

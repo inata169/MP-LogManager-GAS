@@ -1,6 +1,17 @@
-# Handover Context - 2026-09-07
+# Handover Context - 2026-11-28
 
 ## Current Status
+v2.4.0 is implemented in the working tree under the approved `add-journal-math-and-drive-sharding` change. The last published version is v2.3.4. Production verification requires the updated GAS deployment and a disposable Drive data set before migrating live data. `docs/DRIVE_STORAGE.md` covers the upgrade and recovery paths.
+
+## v2.4.0 Verification and Notes
+
+- Node storage tests exercise folder and file-ID modes, UTF-8 boundaries, existing multi-megabyte arrays, retry, and part creation, publishing, cleanup, and corruption failures.
+- Local GAS mocks exercised write/sync guards, endpoint-scoped cache behavior, and successful requests despite cache quota errors.
+- Chrome at 1280 px and a 390 px viewport verified two-part Tasks and Journal search, preview modes, print output DOM, failed saves with retry, and offline reload. The renderer regression fixture passed all 16 checks.
+- OpenSpec remains active until deployment. The validation CLI was run locally from the pre-existing OpenSpec installation in the adjacent working environment.
+- The client continues to transfer complete collections. Google Calendar and Google Tasks sync remains manual.
+
+## v2.3.4 Published Status
 v2.3.4 is deployed, tagged, published as a GitHub Release, and physically verified on iPhone SE (3rd generation, 2022), iOS 26.6.1. It centralizes safe Markdown rendering, removes remaining reviewed dynamic HTML/event interpolation, protects unsaved Task edits and failed saves, adds accessible modal focus behavior, and permits page zoom. Data formats, GAS contracts, and Google sync semantics are unchanged.
 
 ## v2.3.4 Changes

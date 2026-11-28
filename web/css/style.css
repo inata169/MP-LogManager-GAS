@@ -792,10 +792,14 @@ body.modal-open {
 /* Fix F9 / Side-by-Side being hidden behind app header (z-index 100) */
 .editor-toolbar.fullscreen,
 .CodeMirror-fullscreen,
-.CodeMirror-sided,
-.editor-preview-side,
+.EasyMDEContainer:not(.sided--no-fullscreen) .editor-preview-side,
 .editor-preview-full {
     z-index: 1000 !important;
+}
+.EasyMDEContainer.sided--no-fullscreen .CodeMirror-sided,
+.EasyMDEContainer.sided--no-fullscreen .editor-preview-active-side {
+    flex: 1 1 50%;
+    min-width: 0;
 }
 .editor-toolbar:hover, .editor-wrapper input.title:focus, .editor-wrapper input.title:hover {
     opacity: 1;
@@ -1852,4 +1856,11 @@ body.modal-open {
     .toast-container {
         bottom: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom) + 8px);
     }
+}
+.journal-math-display {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+    padding-block: 0.3em;
+    text-align: center;
 }

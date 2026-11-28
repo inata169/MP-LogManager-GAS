@@ -1,4 +1,12 @@
-# Daily Summary - 2026-09-07
+# Daily Summary - 2026-11-28
+
+## v2.4.0 Implementation
+
+- Added Journal LaTeX rendering for normal and side-by-side previews and print. The PWA caches the editor, renderer, and associated assets for offline use.
+- Added legacy-compatible GAS storage that splits Tasks and Journal by UTF-8 size, backs up the pre-migration array, and publishes complete generations for the existing search paths.
+- Fixed Journal local-date navigation, Markdown whitespace, failed-save draft retention, Task sorting fallback, and cache failures overriding successful reads and writes.
+- Blocked full-snapshot saves and manual sync when a collection could not be read from its current GAS deployment.
+- Passed six Drive-mock storage tests, 16 browser renderer checks, and eight strict OpenSpec validations. Chrome verified real search controls, preview modes, print content, draft retention and retry, and offline reload using a 390 px viewport. Production GAS, GitHub Pages and physical iPhone verification remain pending.
 
 ## v2.3.4 Security and Accessibility Release
 v2.3.4 is deployed and physically verified. Task and Journal now share one DOMPurify-required renderer, ordinary external values are inserted as text, and persisted IDs no longer enter inline executable handlers.

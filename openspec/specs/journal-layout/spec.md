@@ -1,7 +1,7 @@
 # journal-layout Specification
 
 ## Purpose
-TBD - created by archiving change add-compact-responsive-layout. Update Purpose after archive.
+Describe how the Journal layout keeps editing controls reachable and maximizes the space available for reading and writing on desktop and mobile.
 ## Requirements
 ### Requirement: Compact Responsive Journal Layout
 The Web App SHALL provide a compact responsive Journal layout that increases visible working content on both PC browsers and iPhone browser/PWA views.

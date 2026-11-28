@@ -17,10 +17,11 @@
     <ol id="results"></ol>
     <div id="test-host" aria-hidden="true"></div>
 
-    <script src="https://cdn.jsdelivr.net/npm/marked/lib/marked.umd.js?v=20260227"></script>
+    <script src="../vendor/marked/marked.umd.js"></script>
     <script src="../vendor/dompurify/purify.min.js"
         integrity="sha384-46dPGH1XlTmj7bc50bqLjTdORXs/3EP2QpA/6EWbelYWOY9VGp+87RT61S3Mcslb"></script>
-    <script src="../js/safe-render.js?v=2.3.4"></script>
+    <script src="../vendor/katex/katex.min.js"></script>
+    <script src="../js/safe-render.js?v=2.4.0"></script>
     <script>
         (async () => {
             const host = document.getElementById('test-host');
@@ -65,6 +66,24 @@
             SafeRender.renderMarkdownInto(positive, '# H\n\n**bold** *em* ~~del~~\n\n1. one\n\n- [x] done\n\n```html\n<img src=x>\n```\n\n|A|B|\n|-|-|\n|1|2|\n\n[safe](https://example.com)');
             const positiveSelectors = ['h1', 'strong', 'em', 'del', 'ol', 'ul', 'input', 'pre code', 'table', 'a[href="https://example.com"]'];
             assert('positive-markdown', positiveSelectors.every(selector => positive.querySelector(selector)));
+
+            const journal = document.createElement('div');
+            const options = { journalMath: true };
+            SafeRender.renderMarkdownInto(journal, [
+                '日本語 $E=mc^2$, $5 and $10, `$a$`, and \\$b$.',
+                '', '$$', '\\frac{a}{b}', '$$',
+                '', '    $code$',
+                '', '<math><mi>raw</mi></math>',
+                '', '$\\badCommand{x}$'
+            ].join('\n'), options);
+            assert('journal-math', journal.querySelectorAll('math').length === 2
+                && journal.querySelector('.journal-math-display mfrac'));
+            assert('journal-literals', journal.textContent.includes('$5 and $10')
+                && journal.textContent.includes('$\\badCommand{x}$')
+                && journal.querySelector('code')?.textContent === '$a$'
+                && journal.querySelector('pre code')?.textContent.trim() === '$code$');
+            SafeRender.renderMarkdownInto(journal, '$\\href{https://example.invalid}{x}$', options);
+            assert('math-resources-disabled', !journal.querySelector('[href],[src],[style]'));
 
             const originalPurifier = window.DOMPurify;
             const fallback = document.createElement('div');

@@ -1,63 +1,63 @@
 /**
- * Service Worker - PWAオフライン対応
+ * Service Worker for the offline app shell.
+ * GAS data uses DataAPI's separate offline cache.
  */
-
-const CACHE_NAME = 'mp-logmanager-gas-v2-3-4';
-const urlsToCache = [
+const CACHE_PREFIX = 'mp-logmanager-gas-';
+const CACHE_NAME = CACHE_PREFIX + 'v2-4-0';
+const appPaths = [
     './',
     'index.html',
-    'css/style.css?v=2.3.4',
-    'js/app.js?v=2.3.4',
-    'js/api.js?v=2.3.4',
-    'js/safe-render.js?v=2.3.4',
-    'js/tasks.js?v=2.3.4',
-    'js/journal.js?v=2.3.4',
+    'css/style.css?v=2.4.0',
+    'js/app.js?v=2.4.0',
+    'js/api.js?v=2.4.0',
+    'js/safe-render.js?v=2.4.0',
+    'js/tasks.js?v=2.4.0',
+    'js/journal.js?v=2.4.0',
     'vendor/dompurify/purify.min.js',
+    'vendor/marked/marked.umd.js',
+    'vendor/katex/katex.min.js',
+    'vendor/highlight/highlight.min.js',
+    'vendor/highlight/github.min.css',
+    'vendor/highlight/github-dark.min.css',
+    'vendor/easymde/easymde.min.js',
+    'vendor/easymde/easymde.min.css',
+    'vendor/font-awesome/font-awesome.min.css',
+    'vendor/font-awesome/fonts/fontawesome-webfont.woff2',
+    'icons/icon-192.png',
+    'icons/icon-512.png',
     'manifest.json'
 ];
+const appUrls = new Set(appPaths.map(path => new URL(path, self.registration.scope).href));
 
-
-// インストール時
 self.addEventListener('install', event => {
-    event.waitUntil(
-        caches.open(CACHE_NAME)
-            .then(cache => cache.addAll(urlsToCache))
-            .then(() => self.skipWaiting()) // 即座に反映
-    );
+    event.waitUntil(caches.open(CACHE_NAME)
+        .then(cache => cache.addAll(appPaths))
+        .then(() => self.skipWaiting()));
 });
 
-// アクティベーション時（古いキャッシュ削除）
 self.addEventListener('activate', event => {
-    event.waitUntil(
-        caches.keys().then(cacheNames => {
-            return Promise.all(
-                cacheNames.map(cacheName => {
-                    if (cacheName !== CACHE_NAME) {
-                        return caches.delete(cacheName);
-                    }
-                })
-            );
-        })
-    );
+    event.waitUntil(caches.keys().then(cacheNames => Promise.all(cacheNames
+        .filter(name => name.startsWith(CACHE_PREFIX) && name !== CACHE_NAME)
+        .map(name => caches.delete(name)))).then(() => self.clients.claim()));
 });
 
-// フェッチ時（ネットワーク優先、オフライン時はキャッシュ）
 self.addEventListener('fetch', event => {
-    event.respondWith(
-        fetch(event.request)
-            .then(response => {
-                // 成功したらキャッシュを更新
-                if (response.status === 200) {
-                    const responseClone = response.clone();
-                    caches.open(CACHE_NAME).then(cache => {
-                        cache.put(event.request, responseClone);
-                    });
+    const request = event.request;
+    if (request.method !== 'GET' || !appUrls.has(request.url)) return;
+    event.respondWith((async () => {
+        const cache = await caches.open(CACHE_NAME);
+        try {
+            const response = await fetch(request);
+            if (response.ok) {
+                try {
+                    await cache.put(request, response.clone());
+                } catch (error) {
+                    console.warn('Could not update app cache:', error);
                 }
-                return response;
-            })
-            .catch(() => {
-                // オフライン時はキャッシュから返す
-                return caches.match(event.request);
-            })
-    );
+            }
+            return response;
+        } catch {
+            return await cache.match(request) || Response.error();
+        }
+    })());
 });

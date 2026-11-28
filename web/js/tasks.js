@@ -8,6 +8,7 @@ let currentEditingTaskId = null;
 let taskDetailsMode = 'edit';
 let taskPreviewTimer = null;
 let taskEditorSnapshot = '';
+let taskSavePending = false;
 
 const TASK_PREVIEW_DEBOUNCE_MS = 150;
 const TASK_PRIORITY_CLASSES = new Set(['high', 'medium', 'low']);
@@ -70,7 +71,10 @@ function renderTasks() {
         } else if (sortType === 'due_desc') {
             return new Date(b.due_date || '1970-01-01') - new Date(a.due_date || '1970-01-01');
         } else if (sortType === 'created_desc') {
-            return new Date(b.created_at || parseInt(a.id || 0)) - new Date(a.created_at || parseInt(b.id || 0)); // fallback to id
+            const createdA = a.created_at ? Date.parse(a.created_at) : NaN;
+            const createdB = b.created_at ? Date.parse(b.created_at) : NaN;
+            return (Number.isFinite(createdB) ? createdB : Number(b.id) || 0)
+                - (Number.isFinite(createdA) ? createdA : Number(a.id) || 0);
         } else {
             // default
             if (a.status === 'DONE' && b.status !== 'DONE') return 1;
@@ -162,13 +166,12 @@ function createTaskElement(task) {
  * タスクステータス切り替え
  */
 async function toggleTaskStatus(taskId) {
-    const task = tasksData.find(t => t.id === taskId);
-    if (!task) return;
-
-    task.status = task.status === 'DONE' ? 'TODO' : 'DONE';
-    task.completed_at = task.status === 'DONE' ? new Date().toISOString() : null;
-
-    await saveTasks();
+    const updated = tasksData.map(task => {
+        if (task.id !== taskId) return task;
+        const status = task.status === 'DONE' ? 'TODO' : 'DONE';
+        return { ...task, status, completed_at: status === 'DONE' ? new Date().toISOString() : null };
+    });
+    if (!await saveTasks(updated)) renderTasks();
 }
 
 function clearTaskPreviewTimer() {
@@ -344,18 +347,20 @@ async function saveTask() {
         sync_calendar: document.getElementById('task-sync-calendar').checked
     };
 
-    const previousTasks = tasksData;
+    let updated;
     if (currentEditingTaskId != null) {
         const taskIndex = tasksData.findIndex(t => t.id === currentEditingTaskId);
         if (taskIndex < 0) {
             showToast('編集対象のタスクが見つかりません', 'error');
             return;
         }
-        tasksData = tasksData.map((task, index) => index === taskIndex ? { ...task, ...taskData } : task);
+        updated = tasksData.map((task, index) => index === taskIndex ? { ...task, ...taskData } : task);
     } else {
-        const numericIds = tasksData.map(task => Number(task.id)).filter(Number.isFinite);
-        const newId = Math.max(...numericIds, 0) + 1;
-        tasksData = [...tasksData, {
+        const newId = tasksData.reduce((max, task) => {
+            const id = Number(task.id);
+            return Number.isFinite(id) ? Math.max(max, id) : max;
+        }, 0) + 1;
+        updated = [...tasksData, {
             id: newId,
             ...taskData,
             status: 'TODO',
@@ -366,12 +371,9 @@ async function saveTask() {
 
     const saveButton = document.getElementById('save-task');
     saveButton.disabled = true;
-    const didSave = await saveTasks();
+    const didSave = await saveTasks(updated);
     saveButton.disabled = false;
-    if (!didSave) {
-        tasksData = previousTasks;
-        return;
-    }
+    if (!didSave) return;
 
     captureTaskEditorSnapshot();
     clearTaskPreviewTimer();
@@ -384,25 +386,27 @@ async function saveTask() {
 async function deleteTask(taskId) {
     if (!confirm('このタスクを削除しますか？')) return;
 
-    tasksData = tasksData.filter(t => t.id !== taskId);
-    
-    // カレンダー同期設定がONで日付がないものが含まれる場合、警告を表示するためのチェック用
-    const noDateSyncTasks = tasksData.filter(t => t.sync_calendar !== false && !t.due_date && t.status !== 'DONE');
-    if (noDateSyncTasks.length > 0 && localStorage.getItem('sync_calendar') === 'true') {
-        console.warn('Tasks without due date will not sync to Google Calendar:', noDateSyncTasks);
-    }
-
-    await saveTasks();
+    await saveTasks(tasksData.filter(t => t.id !== taskId));
 }
 
 /**
  * Tasks保存（GitHub API）
  */
-async function saveTasks() {
+async function saveTasks(updated) {
+    if (!DataAPI.canWrite('tasks')) {
+        showToast(DataAPI.readOnlyMessage('tasks'), 'warning');
+        return false;
+    }
+    if (taskSavePending) {
+        showToast('タスクを保存中です。完了後にもう一度操作してください。', 'info');
+        return false;
+    }
+    taskSavePending = true;
     try {
         showLoading(true);
         showToast('Saving tasks to GAS...', 'info', 1200);
-        const result = await DataAPI.updateTasks(tasksData);
+        const result = await DataAPI.updateTasks(updated);
+        tasksData = updated;
         if (result.content && result.content.sha) {
             tasksSha = result.content.sha;
         }
@@ -445,6 +449,7 @@ async function saveTasks() {
         showToast('タスクの保存に失敗しました', 'error');
         return false;
     } finally {
+        taskSavePending = false;
         showLoading(false);
     }
 }
