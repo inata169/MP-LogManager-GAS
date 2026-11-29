@@ -1,6 +1,7 @@
 # Todo List - Current Status (2026-11-29)
 
 ## Completed
+- [x] Publish v2.4.3 to GitHub Pages and GitHub Releases. Verify pasting, saving, reloading and enlarging an image on the updated production GAS endpoint.
 - [x] Implement Journal clipboard and picker attachments, printable thumbnails and retryable Drive uploads. Verify the browser flows and scoped, idempotent storage using disposable data.
 - [x] Implement Journal background saving and verify editing, navigation, failure recovery and retry with slow simulated responses on desktop and mobile widths.
 - [x] **v2.4.2 Journal save feedback**
@@ -112,8 +113,7 @@
   - [x] Moved persistence from GitHub data files to Google Drive through GAS.
 
 ## High Priority (Next)
-- [ ] Publish the Journal Web App update and measure save time on the deployed connection.
-- [ ] Check the other GAS deployment and verify a production image upload. Version 6 reads passed on the MP-LogManager API deployment opened by the user.
+- [ ] Check image support on the other GAS deployment if it is still in use.
 - [ ] Verify image selection, pasting and printing on a physical iPhone.
 - [ ] **v2.4.0 release**
   - [x] Publish and verify GitHub Pages and publish the v2.4.0 tag and GitHub Release.

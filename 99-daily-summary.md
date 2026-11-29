@@ -1,17 +1,18 @@
 # Daily Summary - 2026-11-29
 
-## Journal image attachments (working tree)
+## v2.4.3 Journal image attachments
 
 - Added clipboard images and an image picker, thumbnails, enlargement, removal and print output. Journal JSON stores image keys and new images upload separately to Drive. Draft images can be recovered from IndexedDB.
 - Chromium at 1280 px and 390 px verified paste, photo selection, image-only saves, navigation during upload, reload, preview, print and retry after an interrupted response. The GAS mock verified folder scoping and idempotent uploads.
 - Updated the open MP-LogManager API deployment to Apps Script version 6 using the same URL and access setting. Verified the public endpoint's ping, Tasks and Journal reads, and scoped missing-image response. No production note or image was written during verification.
-- Publishing the Web App, checking the other GAS deployment and validating a production image upload remain pending.
+- Published v2.4.3 to GitHub Pages and GitHub Releases. In the published Web App, pasted a synthetic PNG, saved an image-only Journal entry using the version 6 deployment, and reopened and enlarged it after a browser reload. The save took about 14 seconds in this run and the New Entry control stayed enabled. The labeled test entry remains in Journal.
+- The second GAS deployment and physical iPhone image acceptance remain pending.
 
-## Journal background save (working tree)
+## v2.4.3 Journal background save
 
 - Removed the full-screen wait for Journal saves. Only conflicting actions wait for the outstanding request. Failed submissions have individual recovery drafts and large saves show their size details on demand.
 - The GAS client now serializes the POST body once for both transmission and size measurement.
-- Local Chromium checks used a 2,590 KiB request and an eight-second simulated response at 1280 px and 390 px. Tasks search, new entries, edits during a save, failure recovery after reload and unconfirmed responses passed. Production latency has not been measured for this change.
+- Local Chromium checks used a 2,590 KiB request and an eight-second simulated response at 1280 px and 390 px. Tasks search, new entries, edits during a save, failure recovery after reload and unconfirmed responses passed.
 
 ## v2.4.2 Journal Save Feedback
 

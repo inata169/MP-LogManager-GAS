@@ -1,7 +1,7 @@
 # Handover Context - 2026-11-29
 
 ## Current Status
-The working tree contains the v2.4.3 background save and image attachment updates. The client sends one Journal snapshot at a time and retains failed drafts independently of the active editor. Images are stored in a dedicated Drive folder and the Journal JSON contains their keys. The web assets still need to be published. The Drive storage guide covers migration and backups.
+GitHub Pages and GitHub Releases serve v2.4.3 from commit `5a6db27`. The client sends one Journal snapshot at a time and retains failed drafts independently of the active editor. Images are stored in a dedicated Drive folder and the Journal JSON contains their keys. The published app saved and reopened a pasted PNG through the version 6 deployment. The image-only save took about 14 seconds in this run and kept New Entry available. The labeled production test entry remains. The Drive storage guide covers migration and backups.
 
 The v2.4.2 Web App places Journal save status and size warnings below the editor actions. The service worker revalidates the HTML on online navigation and reloads assets when installing a new cache.
 
