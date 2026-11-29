@@ -1,5 +1,18 @@
 # Daily Summary - 2026-11-29
 
+## Journal image attachments (working tree)
+
+- Added clipboard images and an image picker, thumbnails, enlargement, removal and print output. Journal JSON stores image keys and new images upload separately to Drive. Draft images can be recovered from IndexedDB.
+- Chromium at 1280 px and 390 px verified paste, photo selection, image-only saves, navigation during upload, reload, preview, print and retry after an interrupted response. The GAS mock verified folder scoping and idempotent uploads.
+- Updated the open MP-LogManager API deployment to Apps Script version 6 using the same URL and access setting. Verified the public endpoint's ping, Tasks and Journal reads, and scoped missing-image response. No production note or image was written during verification.
+- Publishing the Web App, checking the other GAS deployment and validating a production image upload remain pending.
+
+## Journal background save (working tree)
+
+- Removed the full-screen wait for Journal saves. Only conflicting actions wait for the outstanding request. Failed submissions have individual recovery drafts and large saves show their size details on demand.
+- The GAS client now serializes the POST body once for both transmission and size measurement.
+- Local Chromium checks used a 2,590 KiB request and an eight-second simulated response at 1280 px and 390 px. Tasks search, new entries, edits during a save, failure recovery after reload and unconfirmed responses passed. Production latency has not been measured for this change.
+
 ## v2.4.2 Journal Save Feedback
 
 - Moved Journal save results and size warnings into the editor layout below the buttons.

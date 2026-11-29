@@ -20,39 +20,54 @@ function createDrive() {
         let index = 0;
         return { hasNext: () => index < items.length, next: () => items[index++] };
     };
-    const folder = {
-        getFilesByName(name) {
-            return iterator([...files.values()].filter(file => file.name === name && !file.trashed));
-        },
-        createFile(blobOrName, text) {
-            assert.equal(held, true);
-            if (failures.create && --failures.create === 0) throw new Error('injected Drive create failure');
-            const blob = typeof blobOrName === 'string' ? { name: blobOrName, text } : blobOrName;
-            const file = {
-                id: String(++sequence),
-                name: blob.name,
-                text: blob.text,
-                trashed: false,
-                getId() { return this.id; },
-                getName() { return this.name; },
-                isTrashed() { return this.trashed; },
-                getParents() { return iterator([folder]); },
-                getBlob() { return { getDataAsString: () => this.text }; },
-                setContent(next) {
-                    assert.equal(held, true);
-                    if (failures.publish) throw new Error('injected manifest publish failure');
-                    this.text = next;
-                },
-                setTrashed(value) {
-                    assert.equal(held, true);
-                    if (failures.cleanup) throw new Error('injected cleanup failure');
-                    this.trashed = value;
-                }
-            };
-            files.set(file.id, file);
-            return file;
-        }
-    };
+    function makeFolder() {
+        const children = new Map();
+        const folder = {
+            getFoldersByName(name) { return iterator(children.has(name) ? [children.get(name)] : []); },
+            createFolder(name) {
+                const child = makeFolder();
+                children.set(name, child);
+                return child;
+            },
+            getFilesByName(name) {
+                return iterator([...files.values()].filter(file => file.folder === folder && file.name === name && !file.trashed));
+            },
+            createFile(blobOrName, text) {
+                assert.equal(held, true);
+                if (failures.create && --failures.create === 0) throw new Error('injected Drive create failure');
+                const blob = typeof blobOrName === 'string' ? { name: blobOrName, text } : blobOrName;
+                const file = {
+                    id: String(++sequence),
+                    name: blob.name,
+                    text: blob.text,
+                    folder,
+                    mime: blob.type,
+                    trashed: false,
+                    getId() { return this.id; },
+                    getName() { return this.name; },
+                    isTrashed() { return this.trashed; },
+                    getParents() { return iterator([folder]); },
+                    getSize() { return Buffer.byteLength(this.text); },
+                    getMimeType() { return this.mime; },
+                    getBlob() { return { getDataAsString: () => this.text, getBytes: () => this.text }; },
+                    setContent(next) {
+                        assert.equal(held, true);
+                        if (failures.publish) throw new Error('injected manifest publish failure');
+                        this.text = next;
+                    },
+                    setTrashed(value) {
+                        assert.equal(held, true);
+                        if (failures.cleanup) throw new Error('injected cleanup failure');
+                        this.trashed = value;
+                    }
+                };
+                files.set(file.id, file);
+                return file;
+            }
+        };
+        return folder;
+    }
+    const folder = makeFolder();
     const context = vm.createContext({
         console: { warn() {} },
         ContentService: { createTextOutput: text => ({ setMimeType: () => text }), MimeType: { JSON: 'json' } },
@@ -65,7 +80,12 @@ function createDrive() {
                 return files.get(id);
             }
         },
-        Utilities: { getUuid: randomUUID, newBlob: (text, type, name) => ({ text, type, name }) },
+        Utilities: {
+            getUuid: randomUUID,
+            newBlob: (text, type, name) => ({ text, type, name }),
+            base64Decode: data => Buffer.from(data, 'base64'),
+            base64Encode: data => Buffer.from(data).toString('base64')
+        },
         LockService: {
             getScriptLock: () => ({
                 waitLock() { assert.equal(held, false); held = true; },
@@ -77,7 +97,7 @@ function createDrive() {
     return {
         failures,
         files,
-        get: type => JSON.parse(context.doGet({ parameter: { type } })),
+        get: (type, key) => JSON.parse(context.doGet({ parameter: { type, key } })),
         save: (type, data) => JSON.parse(context.doPost({ postData: { contents: JSON.stringify({ type, data }) } })),
         root: type => [...files.values()].find(file => file.name === type + '.json'),
         useId(type, id) { vm.runInContext('FILES[' + JSON.stringify(type) + '] = ' + JSON.stringify(id), context); }
@@ -177,4 +197,28 @@ test('missing or corrupt parts block both reads and writes without exposing part
     assert.match(drive.get('tasks').error, /record count/);
     assert.match(drive.save('tasks', []).error, /record count/);
     assert.equal(root.text, committed);
+});
+
+test('Journal images are read from the configured root and an identical upload is idempotent', () => {
+    const drive = createDrive();
+    drive.get('journals');
+    const key = '1'.repeat(32);
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADElEQVQImWP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC', 'base64');
+    const image = { key, mime: 'image/png', base64: png.toString('base64') };
+    assert.match(drive.get('journal_image', key).error, /image unavailable/);
+    assert.deepEqual(drive.save('journal_image', image), { status: 'success', key });
+    assert.deepEqual(drive.save('journal_image', image), { status: 'success', key });
+    assert.equal([...drive.files.values()].filter(file => file.name === key).length, 1);
+    assert.deepEqual(drive.get('journal_image', key), image);
+    const journal = [{ id: 1, title: 'Picture', content: '', imageIds: [key] }];
+    assert.deepEqual(drive.save('journals', journal), { status: 'success' });
+    assert.deepEqual(drive.get('journals'), journal);
+    const differentPng = Buffer.concat([png, Buffer.from('another image')]).toString('base64');
+    assert.match(drive.save('journal_image', { ...image, base64: differentPng }).error, /key already in use/);
+    assert.match(drive.save('journal_image', { ...image, base64: Buffer.from('html').toString('base64') }).error, /Unsupported/);
+    assert.match(drive.get('journal_image', drive.root('journals').id).error, /Invalid Journal image key/);
+
+    drive.get('tasks');
+    drive.useId('journals', drive.root('tasks').id);
+    assert.match(drive.get('journal_image', key).error, /image unavailable/);
 });

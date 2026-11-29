@@ -8,7 +8,7 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="theme-color" content="#1a1a2e">
     <title>MP-LogManager</title>
-    <link rel="stylesheet" href="css/style.css?v=2.4.2">
+    <link rel="stylesheet" href="css/style.css?v=2.4.3">
     <link rel="stylesheet" id="hljs-theme-light" href="vendor/highlight/github.min.css">
     <link rel="stylesheet" id="hljs-theme-dark" href="vendor/highlight/github-dark.min.css" disabled>
     <link rel="stylesheet" href="vendor/easymde/easymde.min.css">
@@ -111,6 +111,12 @@
                 <div class="journal-editor">
                     <input type="text" id="journal-title" class="journal-title-input" placeholder="タイトル">
 
+                    <div class="journal-image-tools">
+                        <button id="add-journal-image" class="btn btn-secondary" type="button">画像を追加</button>
+                        <input id="journal-image-picker" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden>
+                        <span id="journal-image-status" role="status"></span>
+                    </div>
+                    <div id="journal-images" class="journal-images"></div>
                     <textarea id="journal-content" class="journal-textarea" placeholder="内容を入力..."></textarea>
 
                     <div class="editor-actions">
@@ -121,6 +127,7 @@
                         <span id="draft-status" class="draft-status" style="display: none;">下書き保存済み</span>
                     </div>
                     <div id="journal-save-feedback" class="journal-save-feedback" role="status" aria-atomic="true"></div>
+                    <div id="journal-failed-drafts"></div>
                 </div>
             </div>
         </div>
@@ -269,13 +276,19 @@
     <script src="vendor/dompurify/purify.min.js"
         integrity="sha384-46dPGH1XlTmj7bc50bqLjTdORXs/3EP2QpA/6EWbelYWOY9VGp+87RT61S3Mcslb"></script>
     <script src="vendor/katex/katex.min.js"></script>
-    <script src="js/safe-render.js?v=2.4.2"></script>
+    <script src="js/safe-render.js?v=2.4.3"></script>
     <script src="vendor/highlight/highlight.min.js"></script>
     <script src="vendor/easymde/easymde.min.js"></script>
-    <script src="js/api.js?v=2.4.2"></script>
-    <script src="js/tasks.js?v=2.4.2"></script>
-    <script src="js/journal.js?v=2.4.2"></script>
-    <script src="js/app.js?v=2.4.2"></script>
+    <script src="js/api.js?v=2.4.3"></script>
+    <script src="js/tasks.js?v=2.4.3"></script>
+    <script src="js/journal-images.js?v=2.4.3"></script>
+    <script src="js/journal.js?v=2.4.3"></script>
+    <script src="js/app.js?v=2.4.3"></script>
+
+    <dialog id="journal-image-viewer" aria-label="添付画像">
+        <form method="dialog"><button class="btn btn-secondary" autofocus>閉じる</button></form>
+        <img alt="添付画像">
+    </dialog>
 
     <!-- 印刷用エリア (通常は非表示) -->
     <div id="print-area" class="print-only">

@@ -1,11 +1,11 @@
 # MP-LogManager (GAS Edition) 🚀
 
-[![Version](https://img.shields.io/badge/version-2.4.2-orange.svg)](https://github.com/inata169/MP-LogManager-GAS/releases/tag/v2.4.2)
+[![Version](https://img.shields.io/badge/version-2.4.3-orange.svg)](https://github.com/inata169/MP-LogManager-GAS/releases/tag/v2.4.3)
 ![License](https://img.shields.io/badge/license-MIT-blue.svg)
 
 **MP-LogManager (GAS Edition)** は、医学物理士の日常業務を支えるタスク管理・日報アプリケーションです。アプリ本体は GitHub Pages で配信し、タスクと日報は Google Apps Script（GAS）経由で自分の Google Drive に保存します。
 
-[Web アプリを開く](https://inata169.github.io/MP-LogManager-GAS/web/) · [v2.4.2 の変更点](RELEASE_NOTES_v2.4.2.md)
+[Web アプリを開く](https://inata169.github.io/MP-LogManager-GAS/web/) · [v2.4.3 の変更点](RELEASE_NOTES_v2.4.3.md)
 
 ---
 
@@ -20,7 +20,8 @@ Journal の画面は、公開版で模擬データを保存したときのもの
 ### 📓 Journal (日報・メモ)
 - **Markdown 編集**。シンタックスハイライトと端末への下書き保存に対応します。
 - **すぐにメモを書く**。新規エントリのタイトルには `Daily Log` が入り、本文を書くだけで保存できます。
-- **保存操作**。`Ctrl+S`（Mac は `⌘S`）で保存できます。保存結果とデータ容量の注意はボタンの下に表示されるので、表示中も「新規エントリ」を押せます。
+- **保存操作**。`Ctrl+S`（Mac は `⌘S`）で保存できます。保存を待つ間も入力や Tasks の操作を続けられます。
+- **画像の添付**。`Ctrl+V`（Mac は `⌘V`）または「画像を追加」で写真を添付できます。画像を使う前に GAS を更新してください。[更新手順](docs/DRIVE_STORAGE.md)
 - **数式**: LaTeX の `$E=mc^2$` や `$$…$$` をプレビュー、左右分割表示、印刷に表示できます。
 - **Compact Layout**: PC/iPhone の両方で本文領域を広く使える高密度レイアウト。
 - **iPhone Selection**: 長い日報でも、長押しメニューの「すべてを選択」で本文全体を選択可能。

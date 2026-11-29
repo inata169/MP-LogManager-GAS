@@ -6,13 +6,15 @@ const FILES = {
 const DATA_FOLDER = 'MP-LogManager-Data';
 const PART_TARGET_BYTES = 2 * 1024 * 1024;
 const DRIVE_FORMAT = 'mp-logmanager-parts-v1';
+const JOURNAL_IMAGE_MAX_BYTES = 8 * 1024 * 1024;
 
 function doGet(e) {
   const type = e.parameter.type;
   if (type === 'ping') return createResponse({ status: 'ok' });
-  if (!isCollection(type)) return createResponse({ error: 'Invalid type' });
 
   try {
+    if (type === 'journal_image') return createResponse(readJournalImage(e.parameter.key));
+    if (!isCollection(type)) return createResponse({ error: 'Invalid type' });
     return createResponse(withDataLock(() => readCollection(getRoot(type), type)));
   } catch (error) {
     return createResponse({ error: 'File access error: ' + error.message });
@@ -22,6 +24,7 @@ function doGet(e) {
 function doPost(e) {
   try {
     const { type, data } = JSON.parse(e.postData.contents);
+    if (type === 'journal_image') return createResponse(writeJournalImage(data));
     if (isCollection(type)) {
       withDataLock(() => saveCollection(getRoot(type), type, data));
       return createResponse({ status: 'success' });
@@ -32,6 +35,72 @@ function doPost(e) {
   } catch (error) {
     return createResponse({ error: 'Post error: ' + error.message });
   }
+}
+
+function journalImageName(key) {
+  if (typeof key !== 'string' || !/^[0-9a-f]{32}$/.test(key)) throw new Error('Invalid Journal image key.');
+  return key;
+}
+
+function journalImageFolder(create) {
+  const root = getRoot('journals');
+  const parents = root.getParents();
+  if (!parents.hasNext()) throw new Error('The Journal data file must belong to a Drive folder.');
+  const parent = parents.next();
+  const name = 'journals.images-' + root.getId();
+  const folders = parent.getFoldersByName(name);
+  const folder = folders.hasNext() ? folders.next() : null;
+  if (folders.hasNext()) throw new Error('Multiple Journal image folders.');
+  return folder || (create ? parent.createFolder(name) : null);
+}
+
+function findJournalImage(folder, name) {
+  if (!folder) return null;
+  const files = folder.getFilesByName(name);
+  const file = files.hasNext() ? files.next() : null;
+  if (files.hasNext()) throw new Error('Multiple files for this Journal image.');
+  return file;
+}
+
+function validateJournalImage(bytes, mime) {
+  const matches = (offset, signature) => signature.every((byte, index) =>
+    offset + index < bytes.length && (bytes[offset + index] & 255) === byte);
+  const valid = (mime === 'image/png' && matches(0, [137, 80, 78, 71, 13, 10, 26, 10]))
+    || (mime === 'image/jpeg' && matches(0, [255, 216, 255]))
+    || (mime === 'image/webp' && matches(0, [82, 73, 70, 70]) && matches(8, [87, 69, 66, 80]));
+  if (!valid || bytes.length > JOURNAL_IMAGE_MAX_BYTES) throw new Error('Unsupported Journal image.');
+}
+
+function writeJournalImage(data) {
+  const name = journalImageName(data?.key);
+  const { mime, base64 } = data;
+  if (typeof base64 !== 'string' || !base64 || base64.length % 4 !== 0
+      || base64.length > Math.ceil(JOURNAL_IMAGE_MAX_BYTES / 3) * 4
+      || /[^a-zA-Z0-9+/=]/.test(base64)) throw new Error('Invalid Journal image data.');
+  const bytes = Utilities.base64Decode(base64);
+  validateJournalImage(bytes, mime);
+
+  return withDataLock(() => {
+    const folder = journalImageFolder(true);
+    const existing = findJournalImage(folder, name);
+    if (!existing) {
+      folder.createFile(Utilities.newBlob(bytes, mime, name));
+    } else if (existing.getMimeType() !== mime || existing.getSize() !== bytes.length
+        || Utilities.base64Encode(existing.getBlob().getBytes()) !== base64) {
+      throw new Error('Journal image key already in use.');
+    }
+    return { status: 'success', key: name };
+  });
+}
+
+function readJournalImage(key) {
+  const name = journalImageName(key);
+  const file = withDataLock(() => findJournalImage(journalImageFolder(false), name));
+  if (!file || file.isTrashed() || file.getSize() > JOURNAL_IMAGE_MAX_BYTES) throw new Error('Journal image unavailable.');
+  const mime = file.getMimeType();
+  const bytes = file.getBlob().getBytes();
+  validateJournalImage(bytes, mime);
+  return { key: name, mime, base64: Utilities.base64Encode(bytes) };
 }
 
 function isCollection(type) {

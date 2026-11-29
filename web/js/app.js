@@ -18,7 +18,7 @@ const MODAL_FOCUSABLE_SELECTOR = [
 
 // アプリ初期化
 document.addEventListener('DOMContentLoaded', async () => {
-    console.log('MP-LogManager Web App v2.4.2 loading...');
+    console.log('MP-LogManager Web App v2.4.3 loading...');
     initTheme();
     initNavigation();
     initModals();
@@ -110,6 +110,7 @@ function initNavigation() {
             // ビューの切り替え
             views.forEach(v => v.classList.remove('active'));
             document.getElementById(`${viewName}-view`).classList.add('active');
+            if (viewName === 'journal') JournalImages.render();
         });
     });
 }

@@ -12,6 +12,15 @@ let easyMDE = null;
 let saveDraftTimeout = null;
 let isJournalListOpen = false;
 let journalWritePending = false;
+let journalEditorKey = newJournalDraftKey();
+let pendingJournalEntry = null;
+let pendingJournalEditorKey = null;
+let restoreJournalImagesFromRecord = false;
+const failedJournalDrafts = new Map();
+
+function newJournalDraftKey() {
+    return crypto.getRandomValues(new Uint32Array(4)).join('-');
+}
 
 function formatLocalJournalDate(date) {
     const year = String(date.getFullYear()).padStart(4, '0');
@@ -72,10 +81,16 @@ async function loadJournals() {
         const title = document.getElementById('journal-title').value;
         const content = getJournalContent();
         const preserveEditor = selectedId === null
-            ? isCreatingJournalEntry || title !== DEFAULT_JOURNAL_TITLE || content !== ''
-            : !before || title !== String(before.title ?? '') || content !== String(before.content ?? '');
+            ? isCreatingJournalEntry || title !== DEFAULT_JOURNAL_TITLE || content !== '' || hasJournalImageEdits()
+            : !before || title !== String(before.title ?? '') || content !== String(before.content ?? '') || hasJournalImageEdits();
         journalsData = journals || [];
         journalsSha = sha;
+        if (restoreJournalImagesFromRecord && !isCache) {
+            if (!JournalImages.snapshot().length) {
+                JournalImages.reset(journalsData.find(entry => entry.id === selectedId)?.imageIds);
+            }
+            restoreJournalImagesFromRecord = false;
+        }
         if (!preserveEditor && selectedId !== null) {
             if (journalsData.some(entry => entry.id === selectedId)) {
                 loadJournalEntry(selectedId);
@@ -158,10 +173,13 @@ function createJournalEntryElement(entry, showDate) {
 
     const preview = document.createElement('div');
     preview.className = 'journal-entry-preview';
-    preview.textContent = `${String(entry.content ?? '').substring(0, 50)}...`;
+    preview.textContent = entry.content
+        ? String(entry.content).substring(0, 50) + '...'
+        : (entry.imageIds?.length ? '画像 ' + entry.imageIds.length + ' 枚' : '');
 
     const deleteButton = document.createElement('button');
     deleteButton.type = 'button';
+    deleteButton.disabled = journalWritePending;
     deleteButton.className = 'journal-delete-btn';
     deleteButton.title = '削除';
     deleteButton.setAttribute('aria-label', `削除: ${String(entry.title ?? '')}`);
@@ -173,7 +191,10 @@ function createJournalEntryElement(entry, showDate) {
 
     info.append(title, preview);
     item.append(info, deleteButton);
-    item.addEventListener('click', () => loadJournalEntry(entry.id));
+    item.addEventListener('click', () => {
+        preserveJournalDraftOnLeave();
+        loadJournalEntry(entry.id);
+    });
     return item;
 }
 
@@ -184,9 +205,12 @@ function loadJournalEntry(entryId) {
     const entry = journalsData.find(j => j.id === entryId);
     if (!entry) return;
 
+    journalEditorKey = newJournalDraftKey();
+    restoreJournalImagesFromRecord = false;
     currentEditingEntryId = entryId;
     isCreatingJournalEntry = false;
     isJournalListOpen = false;
+    JournalImages.reset(entry.imageIds);
     document.getElementById('journal-title').value = String(entry.title ?? '');
     if (easyMDE) {
         easyMDE.value(String(entry.content ?? ''));
@@ -205,8 +229,11 @@ function loadJournalEntry(entryId) {
  * エディタをクリア
  */
 function clearEditor() {
+    journalEditorKey = newJournalDraftKey();
+    restoreJournalImagesFromRecord = false;
     currentEditingEntryId = null;
     isCreatingJournalEntry = false;
+    JournalImages.reset();
     document.getElementById('journal-title').value = DEFAULT_JOURNAL_TITLE;
     if (easyMDE) {
         easyMDE.value('');
@@ -220,9 +247,10 @@ function clearEditor() {
  * 新規エントリ作成
  */
 function createNewEntry() {
+    preserveJournalDraftOnLeave();
     isJournalListOpen = false;
     clearEditor();
-    showJournalSaveFeedback('');
+    if (!journalWritePending) showJournalSaveFeedback('');
     isCreatingJournalEntry = true;
     if (easyMDE) {
         easyMDE.codemirror.focus();
@@ -235,7 +263,30 @@ function showJournalSaveFeedback(message, state = 'info', sizeWarning = '') {
     const feedback = document.getElementById('journal-save-feedback');
     if (!feedback) return;
     feedback.dataset.state = state;
-    feedback.textContent = sizeWarning ? `${message}\n${sizeWarning}` : message;
+    feedback.textContent = message;
+    if (sizeWarning) {
+        const details = document.createElement('details');
+        const summary = document.createElement('summary');
+        summary.textContent = '送信サイズの詳細';
+        details.append(summary, document.createTextNode(sizeWarning));
+        feedback.append(details);
+    }
+}
+
+function guardJournalUnload(event) {
+    event.preventDefault();
+    event.returnValue = '';
+}
+
+function setJournalWritePending(pending) {
+    journalWritePending = pending;
+    const save = document.getElementById('save-journal');
+    save.disabled = pending;
+    save.textContent = pending ? '保存中…' : '保存';
+    document.querySelectorAll('.journal-delete-btn, #refresh-btn, #save-settings')
+        .forEach(button => { button.disabled = pending; });
+    if (pending) window.addEventListener('beforeunload', guardJournalUnload);
+    else window.removeEventListener('beforeunload', guardJournalUnload);
 }
 
 /**
@@ -253,77 +304,111 @@ async function saveJournal() {
     const rawContent = getJournalContent();
     const title = rawTitle.trim() || DEFAULT_JOURNAL_TITLE;
     const content = rawContent;
-    if (!content.trim()) {
-        showJournalSaveFeedback('内容を入力してください', 'warning');
+    const images = JournalImages.snapshot();
+    if (!content.trim() && !images.length) {
+        showJournalSaveFeedback('本文を入力するか、画像を追加してください。', 'warning');
         return;
     }
 
     const editingId = currentEditingEntryId;
-    const date = currentDate;
-    const existing = journalsData.find(entry => entry.id === editingId);
+    const editorKey = journalEditorKey;
+    const previousAttempt = failedJournalDrafts.get(editorKey);
+    const existing = editingId === null && previousAttempt
+        ? journalsData.find(entry => entry.id === previousAttempt.attemptedId && entry.created_at === previousAttempt.createdAt)
+        : journalsData.find(entry => entry.id === editingId);
+    const date = existing?.date ?? currentDate;
     if (editingId !== null && !existing &&
         !confirm('元のエントリが見つかりません。この内容を選択中の日付に新規保存しますか？')) {
         return;
     }
     const saved = existing ? { ...existing, title, content } : {
         id: journalsData.reduce((max, entry) => Math.max(max, Number(entry.id) || 0), 0) + 1,
-        date, title, content, created_at: new Date().toISOString()
+        date, title, content, created_at: previousAttempt?.createdAt ?? new Date().toISOString()
     };
+    if (images.length || saved.imageIds) saved.imageIds = images.map(image => image.id);
     const nextEntries = existing
         ? journalsData.map(entry => entry === existing ? saved : entry)
         : [...journalsData, saved];
 
-    if (!await saveJournals(nextEntries)) {
-        saveDraft();
+    pendingJournalEntry = saved;
+    pendingJournalEditorKey = editorKey;
+    const subject = `「${title}」`;
+    const result = await saveJournals(nextEntries, subject, images);
+    pendingJournalEntry = null;
+    pendingJournalEditorKey = null;
+    const sameEditor = journalEditorKey === editorKey;
+    const detached = failedJournalDrafts.get(editorKey);
+    if (!result || (images.length && DataAPI.isUnconfirmedSaveResult(result))) {
+        const draft = sameEditor ? captureJournalDraft() : (detached ?? {
+            entryId: editingId, title: rawTitle, content: rawContent, ...journalDraftImages(images)
+        });
+        Object.assign(draft, { date, attemptedId: saved.id, createdAt: saved.created_at });
+        setFailedJournalDraft(editorKey, draft);
+        if (result) reportJournalSaved(result, subject);
         return;
     }
-    if (currentEditingEntryId === editingId && currentDate === date) {
+    if (detached && !sameEditor && (detached.title !== rawTitle || detached.content !== rawContent
+        || !sameJournalImages(detached.imageIds, saved.imageIds))) {
+        setFailedJournalDraft(editorKey, { ...detached, entryId: saved.id });
+    } else {
+        setFailedJournalDraft(editorKey, null);
+    }
+    JournalImages.commit(images);
+    discardJournalDraft(editingId, editorKey);
+    let suffix = '';
+    if (sameEditor) {
         currentEditingEntryId = saved.id;
         isCreatingJournalEntry = false;
-        if (titleInput.value === rawTitle && getJournalContent() === rawContent) {
+        if (titleInput.value === rawTitle && getJournalContent() === rawContent && !hasJournalImageEdits()) {
             titleInput.value = title;
-            discardJournalDraft(editingId);
         } else {
             saveDraft();
+            suffix = 'その後の編集は未保存です。';
         }
     }
+    reportJournalSaved(result, sameEditor ? subject : '先ほどの' + subject, suffix);
     renderJournals(false);
 }
 
 /**
  * GAS に受け付けられた内容だけを一覧に反映する。
  */
-async function saveJournals(nextEntries) {
-    journalWritePending = true;
+async function saveJournals(nextEntries, subject, images = []) {
+    setJournalWritePending(true);
     try {
-        showLoading(true);
-        showJournalSaveFeedback('Journal を保存しています…');
+        showJournalSaveFeedback(`${subject}を保存しています…` + (pendingJournalEntry ? ' ほかの作業を続けられます。' : ''));
+        await JournalImages.upload(images);
         const result = await DataAPI.updateJournals(nextEntries);
         journalsData = nextEntries;
         if (result.content && result.content.sha) {
             journalsSha = result.content.sha;
         }
-        const unconfirmed = DataAPI.isUnconfirmedSaveResult(result);
-        const sizeWarning = DataAPI.getLargeDataWarning('journals') || '';
-        const message = unconfirmed
-            ? '保存リクエストを送りました。更新ボタンで反映を確認してください。'
-            : 'Journal を保存しました。';
-        showJournalSaveFeedback(message, unconfirmed || sizeWarning ? 'warning' : 'success', sizeWarning);
-        return true;
+        return result;
     } catch (error) {
         console.error('Failed to save journals:', error);
-        showJournalSaveFeedback('Journal の保存に失敗しました。', 'error');
-        return false;
+        const message = `${subject}の保存に失敗しました。`;
+        showJournalSaveFeedback(message, 'error');
+        if (!document.getElementById('journal-view').classList.contains('active')) showToast(message, 'error');
+        return null;
     } finally {
-        journalWritePending = false;
-        showLoading(false);
+        setJournalWritePending(false);
     }
+}
+
+function reportJournalSaved(result, subject, suffix = '') {
+    const unconfirmed = DataAPI.isUnconfirmedSaveResult(result);
+    const message = unconfirmed
+        ? `${subject}の保存リクエストを送りました。更新ボタンで反映を確認してください。`
+        : `${subject}を保存しました。`;
+    showJournalSaveFeedback(message + suffix, unconfirmed ? 'warning' : 'success', DataAPI.getLargeDataWarning('journals'));
+    if (unconfirmed && !document.getElementById('journal-view').classList.contains('active')) showToast(message, 'warning');
 }
 
 /**
  * 日付変更
  */
 function changeDate(days) {
+    preserveJournalDraftOnLeave();
     const date = new Date(`${currentDate}T12:00:00`);
     date.setDate(date.getDate() + days);
     currentDate = formatLocalJournalDate(date);
@@ -342,6 +427,7 @@ function onDateChange() {
         input.value = currentDate;
         return;
     }
+    preserveJournalDraftOnLeave();
     currentDate = input.value;
     currentEditingEntryId = null;
     isJournalListOpen = false;
@@ -352,33 +438,129 @@ function getJournalContent() {
     return easyMDE ? easyMDE.value() : document.getElementById('journal-content').value;
 }
 
-function discardJournalDraft(entryId) {
+function journalDraftImages(images = JournalImages.snapshot()) {
+    return { imageIds: images.map(image => image.id), pendingImageIds: images.filter(image => image.pending).map(image => image.id) };
+}
+
+function sameJournalImages(first, second) {
+    return JSON.stringify(first ?? []) === JSON.stringify(second ?? []);
+}
+
+function hasJournalImageEdits() {
+    const saved = journalsData.find(entry => entry.id === currentEditingEntryId);
+    return !sameJournalImages(journalDraftImages().imageIds, saved?.imageIds);
+}
+
+function captureJournalDraft() {
+    const entry = journalsData.find(item => item.id === currentEditingEntryId);
+    return {
+        title: document.getElementById('journal-title').value,
+        content: getJournalContent(),
+        date: entry?.date ?? currentDate,
+        entryId: currentEditingEntryId,
+        timestamp: Date.now(),
+        recoveryKey: journalEditorKey,
+        gasUrl: gasAPI.url,
+        ...journalDraftImages()
+    };
+}
+
+function preserveJournalDraftOnLeave() {
+    const draft = captureJournalDraft();
+    const sent = journalEditorKey === pendingJournalEditorKey ? pendingJournalEntry : null;
+    const changed = sent
+        ? (draft.title.trim() || DEFAULT_JOURNAL_TITLE) !== sent.title || draft.content !== sent.content
+            || !sameJournalImages(draft.imageIds, sent.imageIds)
+        : hasJournalImageEdits();
+    if (changed) {
+        setFailedJournalDraft(journalEditorKey, draft);
+        discardJournalDraft(draft.entryId, journalEditorKey);
+    }
+}
+
+function discardUnusedJournalImageDraft(id) {
+    if (journalWritePending || JournalImages.snapshot().some(image => image.id === id)) return;
+    if ([...failedJournalDrafts.values()].some(draft => draft.pendingImageIds?.includes(id))) return;
+    JournalImages.forget(id);
+}
+
+// A failed submission may belong to an editor the user has already left.
+// Keep it independently of the single autosave slot used by the current editor.
+const failedDraftPrefix = 'journal_failed_draft:' + encodeURIComponent(gasAPI.url) + ':';
+
+function setFailedJournalDraft(key, draft) {
+    if (draft) failedJournalDrafts.set(key, draft);
+    else if (!failedJournalDrafts.delete(key)) return;
+    try {
+        if (draft) localStorage.setItem(failedDraftPrefix + key, JSON.stringify(draft));
+        else localStorage.removeItem(failedDraftPrefix + key);
+    } catch (error) {
+        console.warn('Could not store failed Journal submissions:', error);
+        showToast('下書きはこの画面にあります。閉じる前に再保存してください。', 'warning');
+    }
+    renderFailedJournalDrafts();
+}
+
+function renderFailedJournalDrafts() {
+    const container = document.getElementById('journal-failed-drafts');
+    container.replaceChildren();
+    for (const [key, draft] of failedJournalDrafts) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'btn btn-secondary';
+        button.textContent = `未保存の下書きを開く（${draft.date}・${draft.title || DEFAULT_JOURNAL_TITLE}）`;
+        button.addEventListener('click', () => {
+            if (journalEditorKey !== key || document.getElementById('journal-title').value !== draft.title
+                || getJournalContent() !== draft.content || !sameJournalImages(journalDraftImages().imageIds, draft.imageIds)) {
+                const entry = journalsData.find(item => item.id === currentEditingEntryId);
+                const dirty = document.getElementById('journal-title').value !== (entry?.title ?? DEFAULT_JOURNAL_TITLE)
+                    || getJournalContent() !== (entry?.content ?? '') || hasJournalImageEdits();
+                if (dirty && !confirm('編集中の内容を置き換えて下書きを開きますか？')) return;
+                restoreJournalDraft(draft, key);
+            }
+            showJournalSaveFeedback('下書きを確認して、保存してください。');
+        });
+        const discard = document.createElement('button');
+        discard.type = 'button';
+        discard.className = 'btn btn-secondary';
+        discard.textContent = '破棄';
+        discard.setAttribute('aria-label', `${draft.title || DEFAULT_JOURNAL_TITLE} の下書きを破棄`);
+        discard.addEventListener('click', () => {
+            if (!confirm('この未保存の下書きを破棄しますか？')) return;
+            setFailedJournalDraft(key, null);
+            discardJournalDraft(draft.entryId, key);
+            draft.pendingImageIds?.forEach(discardUnusedJournalImageDraft);
+        });
+        const row = document.createElement('div');
+        row.append(button, discard);
+        container.append(row);
+    }
+}
+
+function discardJournalDraft(entryId, recoveryKey) {
     try {
         const draft = JSON.parse(localStorage.getItem('journal_draft'));
-        if (draft && draft.entryId === entryId) localStorage.removeItem('journal_draft');
+        if (draft && draft.entryId === entryId && (!recoveryKey || draft.recoveryKey === recoveryKey)) {
+            localStorage.removeItem('journal_draft');
+        }
     } catch (error) {
         console.warn('Could not clear journal draft:', error);
     }
 }
 
 function saveDraft() {
-    const title = document.getElementById('journal-title').value;
-    const content = getJournalContent();
+    const draft = captureJournalDraft();
+    const { title, content } = draft;
     const entry = journalsData.find(item => item.id === currentEditingEntryId);
-    if (!content && (!title || (currentEditingEntryId === null && title === DEFAULT_JOURNAL_TITLE))) return;
-    if (entry && title === entry.title && content === entry.content) {
-        discardJournalDraft(currentEditingEntryId);
+    if (!entry && !content && !draft.imageIds.length && (!title || title === DEFAULT_JOURNAL_TITLE)) {
+        discardJournalDraft(currentEditingEntryId, journalEditorKey);
+        return;
+    }
+    if (entry && title === entry.title && content === entry.content && sameJournalImages(draft.imageIds, entry.imageIds)) {
+        discardJournalDraft(currentEditingEntryId, journalEditorKey);
         return;
     }
 
-    const draft = {
-        title,
-        content,
-        date: currentDate,
-        timestamp: new Date().getTime(),
-        entryId: currentEditingEntryId
-    };
-    
     try {
         localStorage.setItem('journal_draft', JSON.stringify(draft));
     } catch (error) {
@@ -404,7 +586,8 @@ function saveDraft() {
 /**
  * 印刷処理
  */
-function printJournal() {
+let printImageUrls = [];
+async function printJournal() {
     // 印刷用エリアを取得
     const printArea = document.getElementById('print-area');
     if (!printArea) return;
@@ -415,7 +598,9 @@ function printJournal() {
     const contentEl = document.createElement('div');
     contentEl.id = 'print-content';
     contentEl.className = 'markdown-body';
-    printArea.replaceChildren(titleEl, contentEl);
+    const imageArea = document.createElement('div');
+    imageArea.className = 'journal-print-images';
+    printArea.replaceChildren(titleEl, imageArea, contentEl);
     
     // タイトルと内容を取得してサニタイズ
     const title = document.getElementById('journal-title').value.trim();
@@ -424,18 +609,41 @@ function printJournal() {
     titleEl.textContent = title || DEFAULT_JOURNAL_TITLE;
     
     SafeRender.renderMarkdownInto(contentEl, content, { journalMath: true });
-    
-    // iOS Safari のレンダリング遅延対策として、少し待機してから印刷
-    requestAnimationFrame(() => {
-        setTimeout(() => {
-            window.print();
-        }, 150); 
-    });
+    const button = document.getElementById('print-journal');
+    try {
+        button.disabled = true;
+        printImageUrls.forEach(url => URL.revokeObjectURL(url));
+        printImageUrls = [];
+        await JournalImages.printInto(imageArea, JournalImages.snapshot(), printImageUrls);
+        // Give iOS Safari time to lay out the loaded print content.
+        await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 150)));
+        window.print();
+    } finally {
+        button.disabled = false;
+    }
 }
 
 /**
  * 下書きの確認と復元
  */
+function restoreJournalDraft(draft, key = draft.recoveryKey ?? newJournalDraftKey()) {
+    journalEditorKey = key;
+    document.getElementById('journal-title').value = draft.title ?? DEFAULT_JOURNAL_TITLE;
+    if (easyMDE) easyMDE.value(draft.content);
+    else document.getElementById('journal-content').value = draft.content;
+    if (draft.date) {
+        currentDate = draft.date;
+        document.getElementById('journal-date').value = currentDate;
+    }
+    currentEditingEntryId = draft.entryId ?? null;
+    const entry = journalsData.find(item => item.id === currentEditingEntryId);
+    restoreJournalImagesFromRecord = draft.imageIds === undefined && currentEditingEntryId !== null && !entry;
+    JournalImages.reset(draft.imageIds ?? entry?.imageIds, draft.pendingImageIds);
+    isCreatingJournalEntry = currentEditingEntryId === null;
+    isJournalListOpen = false;
+    renderJournals(false);
+}
+
 function checkDraft() {
     let draft;
     try {
@@ -444,24 +652,15 @@ function checkDraft() {
         console.warn('Could not read journal draft:', error);
         return;
     }
-    if (!draft) return;
+    if (!draft || (draft.gasUrl !== undefined && draft.gasUrl !== gasAPI.url)) return;
     const now = new Date().getTime();
     
     // 24時間以内の下書きがあれば確認
     if (now - draft.timestamp < 24 * 60 * 60 * 1000) {
         const timeStr = new Date(draft.timestamp).toLocaleTimeString();
         if (confirm(`未保存の下書き（${timeStr}）があります。復元しますか？`)) {
-            document.getElementById('journal-title').value = draft.title ?? DEFAULT_JOURNAL_TITLE;
-            if (easyMDE) easyMDE.value(draft.content);
-            else document.getElementById('journal-content').value = draft.content;
-            if (draft.date) {
-                currentDate = draft.date;
-                document.getElementById('journal-date').value = currentDate;
-            }
-            currentEditingEntryId = draft.entryId ?? null;
-            isCreatingJournalEntry = currentEditingEntryId === null;
-            isJournalListOpen = false;
-            updateJournalLayoutState();
+            restoreJournalDraft(draft);
+            if (!draft.recoveryKey && !restoreJournalImagesFromRecord) saveDraft();
         } else {
             localStorage.removeItem('journal_draft');
         }
@@ -478,6 +677,11 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('save-journal').addEventListener('click', saveJournal);
     document.getElementById('print-journal').addEventListener('click', printJournal);
     document.getElementById('new-entry').addEventListener('click', createNewEntry);
+    JournalImages.init();
+    window.addEventListener('afterprint', () => {
+        printImageUrls.forEach(url => URL.revokeObjectURL(url));
+        printImageUrls = [];
+    });
     const listToggle = document.getElementById('journal-list-toggle');
     if (listToggle) {
         listToggle.addEventListener('click', () => {
@@ -518,6 +722,16 @@ document.addEventListener('DOMContentLoaded', () => {
         document.getElementById('journal-content').addEventListener('input', scheduleDraft);
     }
     document.getElementById('journal-title').addEventListener('input', scheduleDraft);
+    try {
+        for (const key of Object.keys(localStorage)) {
+            if (key.startsWith(failedDraftPrefix)) {
+                failedJournalDrafts.set(key.slice(failedDraftPrefix.length), JSON.parse(localStorage.getItem(key)));
+            }
+        }
+        renderFailedJournalDrafts();
+    } catch (error) {
+        console.warn('Could not read failed Journal submissions:', error);
+    }
     checkDraft();
 
     // 検索イベント
@@ -542,7 +756,14 @@ async function deleteJournalEntry(entryId) {
         return;
     }
 
-    if (!await saveJournals(journalsData.filter(entry => entry.id !== entryId))) return;
+    showLoading(true);
+    try {
+        const result = await saveJournals(journalsData.filter(entry => entry.id !== entryId), 'Journal の削除');
+        if (!result) return;
+        reportJournalSaved(result, 'Journal の削除');
+    } finally {
+        showLoading(false);
+    }
     discardJournalDraft(entryId);
     const deletedSelection = currentEditingEntryId === entryId;
     if (deletedSelection) {

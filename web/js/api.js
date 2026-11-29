@@ -63,12 +63,13 @@ class GasAPI {
         return !!this.url;
     }
 
-    async fetchData(type) {
+    async fetchData(type, params = {}) {
         if (!this.hasUrl()) throw new Error('GAS URLが設定されていません');
         
         try {
             // 指数バックオフを伴うリトライを適用
-            const response = await this.fetchWithRetry(`${this.url}?type=${type}&t=${Date.now()}`);
+            const query = new URLSearchParams({ ...params, type, t: Date.now() });
+            const response = await this.fetchWithRetry(`${this.url}?${query}`);
             if (!response.ok) throw new Error(`HTTP Error: ${response.status}`);
             
             const data = await response.json();
@@ -87,9 +88,27 @@ class GasAPI {
 
     async updateData(type, data) {
         if (!this.hasUrl()) throw new Error('GAS URLが設定されていません');
-        const url = this.url;
+        const started = performance.now();
         const body = JSON.stringify({ type, data });
+        const jsonBytes = DataAPI._byteLength(body);
+        const sending = performance.now();
+        let status = 'error';
+        try {
+            const result = await this.postData(type, body);
+            status = result?.status || 'success';
+            return result;
+        } finally {
+            const finished = performance.now();
+            DataAPI._recordMetric({
+                operation: 'save', type, status, itemCount: DataAPI._itemCount(data),
+                jsonBytes, stringifyMs: sending - started, fetchMs: finished - sending,
+                parseMs: 0, totalMs: finished - started
+            });
+        }
+    }
 
+    async postData(type, body) {
+        const url = this.url;
         try {
             // 診断で CORS OK だったため、mode: 'cors' を試行してレスポンスを受け取れるようにする
             const response = await this.fetchWithTimeout(url, {
@@ -374,6 +393,19 @@ const DataAPI = {
     updateTasks(tasks) { return this._updateCollection('tasks', tasks); },
     getJournals() { return this._getCollection('journals'); },
     updateJournals(journals) { return this._updateCollection('journals', journals); },
+    async getJournalImage(key) {
+        const url = gasAPI.url;
+        const image = await gasAPI.fetchData('journal_image', { key });
+        if (url !== gasAPI.url || image?.key !== key) throw new Error('Journal image unavailable.');
+        return image;
+    },
+    async uploadJournalImage(key, mime, base64) {
+        if (!this.canWrite('journals')) throw new Error(this.readOnlyMessage('journals'));
+        const result = await gasAPI.updateData('journal_image', { key, mime, base64 });
+        if (result?.status !== 'success' || result.key !== key) {
+            throw new Error('画像の保存を確認できませんでした。');
+        }
+    },
 
     // Sync
     async syncCalendar(tasks) {
@@ -443,7 +475,8 @@ DataAPI.isUnconfirmedSaveResult = function(result) {
 };
 
 const originalGasFetchData = gasAPI.fetchData.bind(gasAPI);
-gasAPI.fetchData = async function(type) {
+gasAPI.fetchData = async function(type, params) {
+    if (type === 'journal_image') return originalGasFetchData(type, params);
     const started = performance.now();
     try {
         const data = await originalGasFetchData(type);
@@ -469,40 +502,6 @@ gasAPI.fetchData = async function(type) {
             jsonBytes: 0,
             stringifyMs: 0,
             fetchMs: performance.now() - started,
-            parseMs: 0,
-            totalMs: performance.now() - started
-        });
-        throw error;
-    }
-};
-
-const originalGasUpdateData = gasAPI.updateData.bind(gasAPI);
-gasAPI.updateData = async function(type, data) {
-    const started = performance.now();
-    const estimate = DataAPI._estimatePayload({ type, data });
-    try {
-        const result = await originalGasUpdateData(type, data);
-        DataAPI._recordMetric({
-            operation: 'save',
-            type,
-            status: result?.status || 'success',
-            itemCount: DataAPI._itemCount(data),
-            jsonBytes: estimate.bytes,
-            stringifyMs: estimate.stringifyMs,
-            fetchMs: performance.now() - started - estimate.stringifyMs,
-            parseMs: 0,
-            totalMs: performance.now() - started
-        });
-        return result;
-    } catch (error) {
-        DataAPI._recordMetric({
-            operation: 'save',
-            type,
-            status: 'error',
-            itemCount: DataAPI._itemCount(data),
-            jsonBytes: estimate.bytes,
-            stringifyMs: estimate.stringifyMs,
-            fetchMs: performance.now() - started - estimate.stringifyMs,
             parseMs: 0,
             totalMs: performance.now() - started
         });
