@@ -9,9 +9,10 @@ const gasSource = readFileSync(path.join(__dirname, '../gas/Code.gs'), 'utf8');
 const template = JSON.parse(readFileSync(path.join(__dirname, '../gas-api-template.json'), 'utf8'));
 const limit = 2 * 1024 * 1024;
 
-function createDrive() {
+function createDrive(source = gasSource) {
     const files = new Map();
     const failures = { create: 0, publish: false, cleanup: false };
+    const calls = { read: 0, create: 0, publish: 0, trash: 0 };
     let held = false;
     let folderExists = false;
     let sequence = 0;
@@ -34,6 +35,7 @@ function createDrive() {
             },
             createFile(blobOrName, text) {
                 assert.equal(held, true);
+                calls.create++;
                 if (failures.create && --failures.create === 0) throw new Error('injected Drive create failure');
                 const blob = typeof blobOrName === 'string' ? { name: blobOrName, text } : blobOrName;
                 const file = {
@@ -49,14 +51,20 @@ function createDrive() {
                     getParents() { return iterator([folder]); },
                     getSize() { return Buffer.byteLength(this.text); },
                     getMimeType() { return this.mime; },
-                    getBlob() { return { getDataAsString: () => this.text, getBytes: () => this.text }; },
+                    getBlob() {
+                        calls.read++;
+                        return { getDataAsString: () => this.text, getBytes: () => this.text };
+                    },
                     setContent(next) {
                         assert.equal(held, true);
+                        calls.publish++;
                         if (failures.publish) throw new Error('injected manifest publish failure');
                         this.text = next;
+                        if (failures.publishAfterWrite) throw new Error('injected lost publish confirmation');
                     },
                     setTrashed(value) {
                         assert.equal(held, true);
+                        calls.trash++;
                         if (failures.cleanup) throw new Error('injected cleanup failure');
                         this.trashed = value;
                     }
@@ -93,8 +101,9 @@ function createDrive() {
             })
         }
     });
-    vm.runInContext(gasSource, context);
+    vm.runInContext(source, context);
     return {
+        calls,
         failures,
         files,
         get: (type, key) => JSON.parse(context.doGet({ parameter: { type, key } })),
@@ -168,7 +177,7 @@ test('keeps the committed generation when staging, publishing or cleanup fail', 
     assert.deepEqual(drive.save('journals', records), { status: 'success' });
     const root = drive.root('journals');
     const committed = root.text;
-    const next = [{ ...records[0], title: 'Edited' }, records[1]];
+    const next = records.map(record => ({ ...record, title: 'Edited ' + record.id }));
     drive.failures.create = 2;
     assert.match(drive.save('journals', next).error, /create failure/);
     assert.equal(root.text, committed);
@@ -180,6 +189,36 @@ test('keeps the committed generation when staging, publishing or cleanup fail', 
     assert.deepEqual(drive.save('journals', next), { status: 'success' });
     assert.deepEqual(drive.save('journals', next), { status: 'success' });
     assert.deepEqual(drive.get('journals'), next);
+});
+
+test('reuses unchanged and moved parts, with no Drive mutations on an identical retry', () => {
+    const drive = createDrive();
+    const records = [1, 2, 3].map(id => ({ id, content: String(id).repeat(1100000) }));
+    assert.deepEqual(drive.save('tasks', records), { status: 'success' });
+    const root = drive.root('tasks');
+    const original = JSON.parse(root.text).parts;
+    const revised = [{ ...records[2], title: 'Edited' }, records[0], records[1]];
+    Object.assign(drive.calls, { read: 0, create: 0, publish: 0, trash: 0 });
+    assert.deepEqual(drive.save('tasks', revised), { status: 'success' });
+    assert.deepEqual(drive.calls, { read: 4, create: 1, publish: 1, trash: 1 });
+    assert.deepEqual(JSON.parse(root.text).parts.slice(1).map(part => part.id), original.slice(0, 2).map(part => part.id));
+    assert.ok(drive.files.get(original[2].id).trashed);
+    assert.ok(original.slice(0, 2).every(part => !drive.files.get(part.id).trashed));
+    assert.deepEqual(drive.get('tasks'), revised);
+
+    const committed = root.text;
+    Object.assign(drive.calls, { read: 0, create: 0, publish: 0, trash: 0 });
+    assert.deepEqual(drive.save('tasks', revised), { status: 'success' });
+    assert.deepEqual(drive.calls, { read: 4, create: 0, publish: 0, trash: 0 });
+    assert.equal(root.text, committed);
+
+    const afterRetry = revised.slice(1);
+    drive.failures.publishAfterWrite = true;
+    assert.match(drive.save('tasks', afterRetry).error, /lost publish confirmation/);
+    assert.deepEqual(drive.get('tasks'), afterRetry);
+    drive.failures.publishAfterWrite = false;
+    assert.deepEqual(drive.save('tasks', afterRetry), { status: 'success' });
+    assert.deepEqual(drive.get('tasks'), afterRetry);
 });
 
 test('missing or corrupt parts block both reads and writes without exposing partial data', () => {

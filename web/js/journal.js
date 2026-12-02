@@ -74,7 +74,6 @@ function updateJournalLayoutState() {
  */
 async function loadJournals() {
     try {
-        showLoading(true);
         const { journals, sha, isCache, error } = await DataAPI.getJournals();
         const selectedId = currentEditingEntryId;
         const before = journalsData.find(entry => entry.id === selectedId);
@@ -107,8 +106,6 @@ async function loadJournals() {
     } catch (error) {
         console.error('Failed to load journals:', error);
         showToast(`Journalの読み込みに失敗しました: ${error.message}`, 'error');
-    } finally {
-        showLoading(false);
     }
 }
 

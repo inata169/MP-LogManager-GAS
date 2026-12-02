@@ -147,7 +147,7 @@ function parseRoot(text, type, rootId) {
   }
 
   if (root?.format !== DRIVE_FORMAT || root.collection !== type || root.rootId !== rootId
-      || typeof root.generation !== 'string' || !/^[a-f0-9-]{36}$/i.test(root.generation)
+      || !isGeneration(root.generation)
       || !Array.isArray(root.parts) || !Number.isSafeInteger(root.count) || root.count < 0) {
     throw new Error('Invalid storage manifest for ' + type);
   }
@@ -158,6 +158,10 @@ function parseRoot(text, type, rootId) {
         || !Number.isSafeInteger(part.count) || part.count <= 0) {
       throw new Error('Invalid storage part reference for ' + type);
     }
+    if ((part.generation !== undefined || part.number !== undefined)
+        && (!isGeneration(part.generation) || !Number.isSafeInteger(part.number) || part.number < 1)) {
+      throw new Error('Invalid storage part origin for ' + type);
+    }
     ids.add(part.id);
     count += part.count;
   }
@@ -165,9 +169,13 @@ function parseRoot(text, type, rootId) {
   return root;
 }
 
-function partName(manifest, index) {
+function isGeneration(value) {
+  return typeof value === 'string' && /^[a-f0-9-]{36}$/i.test(value);
+}
+
+function partName(manifest, index, part) {
   return manifest.collection + '.part-' + manifest.rootId + '-' +
-    manifest.generation + '-' + String(index + 1).padStart(4, '0') + '.json';
+    (part?.generation ?? manifest.generation) + '-' + String(part?.number ?? index + 1).padStart(4, '0') + '.json';
 }
 
 function readCollection(rootFile, type) {
@@ -179,13 +187,14 @@ function readCollection(rootFile, type) {
 function readParts(manifest) {
   return manifest.parts.map((part, index) => {
     const file = DriveApp.getFileById(part.id);
-    if (file.isTrashed() || file.getName() !== partName(manifest, index)) {
+    if (file.isTrashed() || file.getName() !== partName(manifest, index, part)) {
       throw new Error('Missing or renamed part ' + (index + 1) + ' for ' + manifest.collection);
     }
-    const records = JSON.parse(file.getBlob().getDataAsString('UTF-8'));
+    const text = file.getBlob().getDataAsString('UTF-8');
+    const records = JSON.parse(text);
     validateRecords(records);
     if (records.length !== part.count) throw new Error('Incorrect part record count for ' + manifest.collection);
-    return { file, records };
+    return { file, records, text };
   });
 }
 
@@ -230,8 +239,32 @@ function saveCollection(rootFile, type, records) {
     return;
   }
 
-  // Check the complete previous generation even when the caller already loaded it.
-  const obsolete = legacy ? [] : readParts(previous).map(part => part.file);
+  // Validate the committed snapshot before staging any replacement files.
+  const available = new Map();
+  const obsolete = new Set();
+  if (!legacy) {
+    const stored = readParts(previous);
+    for (let index = stored.length - 1; index >= 0; index--) {
+      const { file, text } = stored[index];
+      const ref = previous.parts[index];
+      if (!available.has(text)) available.set(text, []);
+      available.get(text).push({
+        file,
+        ref: { ...ref, generation: ref.generation ?? previous.generation, number: ref.number ?? index + 1 }
+      });
+      obsolete.add(file);
+    }
+  }
+
+  const plan = parts.map(part => {
+    const text = '[' + part.entries.join(',') + ']';
+    const reused = available.get(text)?.pop();
+    if (reused) obsolete.delete(reused.file);
+    return { text, count: part.entries.length, reused };
+  });
+  if (!legacy && plan.length === previous.parts.length
+      && plan.every((part, index) => part.reused?.ref.id === previous.parts[index].id)) return;
+
   const parents = rootFile.getParents();
   if (!parents.hasNext()) throw new Error('The data file must belong to a Drive folder.');
   const folder = parents.next();
@@ -245,10 +278,14 @@ function saveCollection(rootFile, type, records) {
   };
   const staged = [];
   try {
-    for (const [index, part] of parts.entries()) {
-      const file = createJsonFile(folder, partName(manifest, index), '[' + part.entries.join(',') + ']');
+    for (const [index, part] of plan.entries()) {
+      if (part.reused) {
+        manifest.parts.push(part.reused.ref);
+        continue;
+      }
+      const file = createJsonFile(folder, partName(manifest, index), part.text);
       staged.push(file);
-      manifest.parts.push({ id: file.getId(), count: part.entries.length });
+      manifest.parts.push({ id: file.getId(), count: part.count });
     }
     if (legacy) {
       createJsonFile(folder, type + '.pre-split-' + manifest.generation + '.json', previousText);

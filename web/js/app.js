@@ -6,6 +6,8 @@ let isManualSyncRunning = false;
 let activeModal = null;
 let modalOpener = null;
 let inertedBackgroundElements = [];
+const collectionLoads = new Map();
+const requestedViews = new Set();
 
 const MODAL_FOCUSABLE_SELECTOR = [
     'a[href]',
@@ -34,11 +36,33 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     // データ読み込み
-    await Promise.all([
-        loadTasks(),
-        loadJournals()
-    ]);
+    const first = document.querySelector('.nav-btn.active').dataset.view;
+    const other = first === 'tasks' ? 'journal' : 'tasks';
+    await loadViewData(first);
+    const preload = () => {
+        if (!requestedViews.has(other)) loadViewData(other);
+    };
+    // Queue the second request after rendering; hidden tabs may suspend animation frames.
+    requestAnimationFrame(() => setTimeout(preload, 0));
+    setTimeout(preload, 250);
 });
+
+function loadViewData(view) {
+    const pending = collectionLoads.get(view);
+    if (pending) return pending;
+
+    requestedViews.add(view);
+    const section = document.getElementById(`${view}-view`);
+    const status = section.querySelector('[data-collection-loading]');
+    status.hidden = false;
+    const load = view === 'tasks' ? loadTasks : loadJournals;
+    const request = load().finally(() => {
+        status.hidden = true;
+        collectionLoads.delete(view);
+    });
+    collectionLoads.set(view, request);
+    return request;
+}
 
 function handleSaveShortcut(event) {
     if (event.isComposing || event.altKey || event.shiftKey
@@ -110,6 +134,7 @@ function initNavigation() {
             // ビューの切り替え
             views.forEach(v => v.classList.remove('active'));
             document.getElementById(`${viewName}-view`).classList.add('active');
+            if (gasAPI.hasUrl() && !requestedViews.has(viewName)) loadViewData(viewName);
             if (viewName === 'journal') JournalImages.render();
         });
     });
@@ -459,6 +484,11 @@ function initRefresh() {
     if (!refreshBtn) return;
 
     refreshBtn.addEventListener('click', async () => {
+        if (taskSavePending || journalWritePending) {
+            showToast('Wait for the current save before refreshing.', 'warning');
+            return;
+        }
+        refreshBtn.disabled = true;
         const icon = refreshBtn.querySelector('.icon');
 
         // 回転アニメーション開始
@@ -472,17 +502,18 @@ function initRefresh() {
         });
 
         try {
-            showLoading(true);
+            const active = document.querySelector('.nav-btn.active').dataset.view;
+            const other = active === 'tasks' ? 'journal' : 'tasks';
             await Promise.all([
-                loadTasks(),
-                loadJournals()
+                loadViewData(active),
+                loadViewData(other)
             ]);
             console.log('Data refreshed');
         } catch (error) {
             console.error('Refresh failed:', error);
             showToast('同期に失敗しました。接続を確認してください。', 'error');
         } finally {
-            showLoading(false);
+            refreshBtn.disabled = false;
             // アニメーション停止
             animation.cancel();
         }

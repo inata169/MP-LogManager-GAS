@@ -1,4 +1,11 @@
-# Todo List - Current Status (2026-11-29)
+# Todo List - Current Status (2026-12-02)
+
+## Issue #25
+
+- [x] Implement initial-tab loading and unchanged part reuse. Compare the previous and current behavior in Chromium with synthetic data and verify Drive compatibility and backup behavior in the mock.
+- [x] Document the record-level save and conflict-handling design.
+- [ ] Measure live GAS startup and save latency using disposable collections. Use cold and repeat startup results to choose Journal range loading or IndexedDB startup caching.
+- [ ] Coordinate GAS updates for shared Drive roots before release.
 
 ## Completed
 - [x] Publish v2.4.3 to GitHub Pages and GitHub Releases. Verify pasting, saving, reloading and enlarging an image on the updated production GAS endpoint.

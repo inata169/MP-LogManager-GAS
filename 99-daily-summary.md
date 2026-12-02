@@ -1,4 +1,11 @@
-# Daily Summary - 2026-11-29
+# Daily Summary - 2026-12-02
+
+## Issue #25 collection performance
+
+- The Web App requests the initial tab first. The background collection uses its own loading indicator and shares a pending read when opened.
+- GAS reuses byte-identical parts and keeps the committed snapshot readable during failed writes. For a one-record edit across three parts, the Drive mock counted one new part and one trash operation instead of three each. The complete JSON request and the four file reads are retained.
+- Chromium verified Tasks saves and Journal search on 1280 px and 390 px layouts with synthetic data. The OpenSpec design records measured timings, the record-level mutation design, and the remaining live tests.
+- Live timing and a coordinated upgrade of GAS deployments sharing the same Drive roots remain pending.
 
 ## v2.4.3 Journal image attachments
 

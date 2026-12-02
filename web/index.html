@@ -78,6 +78,7 @@
                 </div>
             </div>
 
+            <p data-collection-loading role="status" hidden>タスクを読み込み中…</p>
             <div id="tasks-list" class="tasks-list">
                 <!-- Tasks will be dynamically loaded here -->
             </div>
@@ -101,6 +102,7 @@
                 <input type="text" id="journal-search" placeholder="🔍 Journalを検索..." class="search-input">
             </div>
 
+            <p data-collection-loading role="status" hidden>ジャーナルを読み込み中…</p>
             <div class="journal-layout-container">
                 <div class="journal-sidebar">
                     <div id="journal-entries" class="journal-entries">
@@ -280,10 +282,10 @@
     <script src="vendor/highlight/highlight.min.js"></script>
     <script src="vendor/easymde/easymde.min.js"></script>
     <script src="js/api.js?v=2.4.3"></script>
-    <script src="js/tasks.js?v=2.4.3"></script>
+    <script src="js/tasks.js?v=2.4.3-perf1"></script>
     <script src="js/journal-images.js?v=2.4.3"></script>
-    <script src="js/journal.js?v=2.4.3"></script>
-    <script src="js/app.js?v=2.4.3"></script>
+    <script src="js/journal.js?v=2.4.3-perf1"></script>
+    <script src="js/app.js?v=2.4.3-perf1"></script>
 
     <dialog id="journal-image-viewer" aria-label="添付画像">
         <form method="dialog"><button class="btn btn-secondary" autofocus>閉じる</button></form>

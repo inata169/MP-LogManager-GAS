@@ -18,7 +18,6 @@ const TASK_PRIORITY_CLASSES = new Set(['high', 'medium', 'low']);
  */
 async function loadTasks() {
     try {
-        showLoading(true);
         const { tasks, sha, isCache, error } = await DataAPI.getTasks();
         tasksData = tasks || [];
         tasksSha = sha;
@@ -33,8 +32,6 @@ async function loadTasks() {
     } catch (error) {
         console.error('Failed to load tasks:', error);
         showToast(`タスクの読み込みに失敗しました: ${error.message}`, 'error');
-    } finally {
-        showLoading(false);
     }
 }
 

@@ -1,4 +1,8 @@
-# Handover Context - 2026-11-29
+# Handover Context - 2026-12-02
+
+## Issue #25 working changes
+
+The initial tab renders before background preloading; writes reuse unchanged Drive parts, including parts that changed position. The Web App still sends complete collections and manual Google sync uses the same API. Storage tests cover legacy reads, the migration backup, multipart edits and interrupted publication. The [OpenSpec design](openspec/changes/improve-collection-performance/design.md) records the local benchmark, conflict and retry design for differential saves, and criteria for the next Journal read optimization. Live GAS timing remains pending. Upgrade all GAS deployments sharing the same Drive roots before writing a manifest that references reused parts, as described in the [storage guide](docs/DRIVE_STORAGE.md).
 
 ## Current Status
 GitHub Pages and GitHub Releases serve v2.4.3 from commit `5a6db27`. The client sends one Journal snapshot at a time and retains failed drafts independently of the active editor. Images are stored in a dedicated Drive folder and the Journal JSON contains their keys. The published app saved and reopened a pasted PNG through the version 6 deployment. The image-only save took about 14 seconds in this run and kept New Entry available. The labeled production test entry remains. The Drive storage guide covers migration and backups.
