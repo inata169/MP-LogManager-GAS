@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-const { randomUUID } = require('node:crypto');
+const { createHash, randomUUID } = require('node:crypto');
 const { readFileSync } = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
@@ -90,6 +90,9 @@ function createDrive(source = gasSource) {
         },
         Utilities: {
             getUuid: randomUUID,
+            DigestAlgorithm: { SHA_256: 'sha256' },
+            Charset: { UTF_8: 'utf8' },
+            computeDigest: (algorithm, value, encoding) => Array.from(createHash(algorithm).update(value, encoding).digest()),
             newBlob: (text, type, name) => ({ text, type, name }),
             base64Decode: data => Buffer.from(data, 'base64'),
             base64Encode: data => Buffer.from(data).toString('base64')
@@ -106,8 +109,11 @@ function createDrive(source = gasSource) {
         calls,
         failures,
         files,
+        request: parameter => JSON.parse(context.doGet({ parameter })),
         get: (type, key) => JSON.parse(context.doGet({ parameter: { type, key } })),
+        view: (type, date, known) => JSON.parse(context.doGet({ parameter: { type, format: 'records', date, known } })),
         save: (type, data) => JSON.parse(context.doPost({ postData: { contents: JSON.stringify({ type, data }) } })),
+        cleanup: () => context.cleanupRetiredCollectionParts(),
         root: type => [...files.values()].find(file => file.name === type + '.json'),
         useId(type, id) { vm.runInContext('FILES[' + JSON.stringify(type) + '] = ' + JSON.stringify(id), context); }
     };
@@ -124,6 +130,81 @@ test('import template uses the same source as the setup guide', () => {
     assert.equal(template.files.find(file => file.type === 'server_js').source, gasSource);
     assert.equal(template.files.find(file => file.name === 'Sync').source,
         readFileSync(path.join(__dirname, '../gas/Sync.gs'), 'utf8'));
+});
+
+test('record changes preserve independent edits, reject a stale editor and are retryable', () => {
+    const drive = createDrive();
+    const records = [{ id: 1, title: 'before' }, { id: 2, title: 'second' }];
+    assert.equal(drive.save('tasks', records).status, 'success');
+    const revisions = new Map(drive.view('tasks').revisions);
+    const edit = (id, title) => ({ collection: 'tasks', id, expected: revisions.get(id), record: { id, title } });
+    const first = edit(1, 'PC saved');
+    drive.failures.publishAfterWrite = true;
+    assert.match(drive.save('collection_record', first).error, /lost publish confirmation/);
+    drive.failures.publishAfterWrite = false;
+    const afterFailure = { ...drive.calls };
+    const confirmed = drive.save('collection_record', first);
+    assert.equal(confirmed.status, 'success');
+    assert.equal(drive.calls.create, afterFailure.create);
+    assert.equal(drive.calls.publish, afterFailure.publish);
+    assert.equal(drive.save('collection_record', edit(1, 'Stale phone draft')).status, 'conflict');
+
+    assert.equal(drive.save('collection_record', edit(2, 'Phone updated another record')).status, 'success');
+    assert.match(drive.save('tasks', records).error, /Update the Web App/);
+    assert.deepEqual(drive.get('tasks'), [first.record, edit(2, 'Phone updated another record').record]);
+    const deletion = { ...first, expected: confirmed.revision, record: null };
+    const deleted = drive.save('collection_record', deletion);
+    assert.equal(deleted.status, 'success');
+    assert.deepEqual(drive.save('collection_record', deletion), deleted);
+    const create = { collection: 'tasks', id: 'created', expected: null, record: { id: 'created' } };
+    const created = drive.save('collection_record', create);
+    assert.deepEqual(drive.save('collection_record', create), created);
+    assert.equal(drive.save('collection_record', { ...create, expected: created.revision, record: null }).status, 'success');
+    assert.equal(drive.save('collection_record', create).status, 'conflict');
+    assert.ok([...drive.files.values()].some(file => file.name.includes('.pre-records-') && file.text === JSON.stringify(records)));
+});
+
+test('a selected date reads one part, and an unchanged view only reads the manifest', () => {
+    const drive = createDrive();
+    const journals = [1, 2, 3].map(id => ({ id, date: `2026-12-0${id}`, content: 'x'.repeat(1100000) }));
+    assert.equal(drive.save('journals', journals).status, 'success');
+    const selected = journals[1];
+    const change = { collection: 'journals', id: selected.id, expected: drive.view('journals').revisions[1][1], record: { ...selected, title: 'first edit' } };
+    const migrated = drive.save('collection_record', change);
+    assert.equal(migrated.status, 'success');
+    Object.assign(drive.calls, { read: 0, create: 0, publish: 0, trash: 0 });
+    const revised = { ...change.record, title: 'second edit' };
+    assert.equal(drive.save('collection_record', { ...change, expected: migrated.revision, record: revised }).status, 'success');
+    assert.deepEqual(drive.calls, { read: 2, create: 1, publish: 1, trash: 0 });
+    const start = drive.calls.read;
+    const view = drive.view('journals', selected.date);
+    assert.deepEqual(view.records, [revised]);
+    assert.equal(drive.calls.read - start, 2);
+    const beforeList = drive.calls.read;
+    const list = drive.request({ type: 'journals', format: 'records', view: 'list', date: selected.date });
+    assert.equal(drive.calls.read - beforeList, 1);
+    assert.deepEqual(list.records, [{ id: revised.id, date: selected.date, title: revised.title, preview: 'x'.repeat(50), imageCount: 0 }]);
+    const detail = drive.request({ type: 'journals', format: 'record', id: JSON.stringify(revised.id) });
+    assert.deepEqual(detail.record, revised);
+    const afterRead = drive.calls.read;
+    assert.equal(drive.view('journals', selected.date, view.snapshot).unchanged, true);
+    assert.equal(drive.calls.read - afterRead, 1);
+    assert.equal(drive.view('journals').records.length, 3);
+    const committed = drive.view('journals', selected.date);
+    drive.failures.publish = true;
+    const interrupted = { ...change, expected: committed.revisions[0][1], record: { ...revised, title: 'Interrupted' } };
+    assert.match(drive.save('collection_record', interrupted).error, /publish failure/);
+    drive.failures.publish = false;
+    assert.deepEqual(drive.view('journals', selected.date).records, [revised]);
+
+    const root = drive.root('journals');
+    const manifest = JSON.parse(root.text);
+    manifest.retired.forEach(ref => { ref.retiredAt = 1; });
+    root.text = JSON.stringify(manifest);
+    drive.cleanup();
+    assert.ok(manifest.retired.every(ref => drive.files.get(ref.id).trashed));
+    assert.ok(manifest.parts.every(ref => !drive.files.get(ref.id).trashed));
+    assert.equal(drive.view('journals', selected.date, view.snapshot).unchanged, true);
 });
 
 for (const type of ['tasks', 'journals']) {

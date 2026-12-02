@@ -9,16 +9,75 @@ let taskDetailsMode = 'edit';
 let taskPreviewTimer = null;
 let taskEditorSnapshot = '';
 let taskSavePending = false;
+let taskEditorRevision;
+let taskEditorRecord;
+let taskOpenSequence = 0;
+let newTaskIdentity;
+const taskStatusChanges = new Map();
 
 const TASK_PREVIEW_DEBOUNCE_MS = 150;
 const TASK_PRIORITY_CLASSES = new Set(['high', 'medium', 'low']);
+
+function taskDraftPrefix() {
+    return 'mp-logmanager-task-pending:' + encodeURIComponent(gasAPI.url) + ':';
+}
+
+function getPendingTask() {
+    try {
+        for (const key of Object.keys(localStorage)) {
+            if (!key.startsWith(taskDraftPrefix())) continue;
+            const pending = JSON.parse(localStorage.getItem(key));
+            if (pending?.record) return { key, ...pending };
+        }
+        return null;
+    } catch {
+        return null;
+    }
+}
+
+function updatePendingTaskButton() {
+    const pending = getPendingTask();
+    const open = document.getElementById('recover-task-draft');
+    document.getElementById('task-pending-actions').hidden = !pending;
+    open.textContent = pending ? `保存を確認できなかったタスクを開く（${pending.record.title}）` : '保存を確認できなかったタスクを開く';
+}
+
+function restorePendingTask() {
+    const pending = getPendingTask();
+    if (!pending) return;
+    const { record, expected } = pending;
+    openAddTaskModal();
+    taskEditorRevision = expected;
+    if (expected === null) {
+        newTaskIdentity = { id: record.id, created_at: record.created_at };
+    } else {
+        currentEditingTaskId = record.id;
+        taskEditorRecord = record;
+        document.getElementById('modal-title').textContent = 'タスクの下書き';
+    }
+    document.getElementById('task-title').value = record.title;
+    document.getElementById('task-category').value = record.category;
+    document.getElementById('task-priority').value = record.priority;
+    document.getElementById('task-due-date').value = record.due_date || '';
+    document.getElementById('task-sync-calendar').checked = record.sync_calendar !== false;
+    resetTaskDetailsEditor(record.details);
+}
 
 /**
  * Tasks読み込み
  */
 async function loadTasks() {
     try {
-        const { tasks, sha, isCache, error } = await DataAPI.getTasks();
+        const list = !document.getElementById('task-search').value.trim();
+        const response = await DataAPI.getTasks(cached => {
+            // Keep the data used by an open editor until the server check completes.
+            if (tasksData.length) return;
+            tasksData = cached;
+            renderTasks();
+            document.getElementById('app-main').classList.add('cache-mode');
+        }, list);
+        if (!response) return;
+        const { tasks, sha, isCache, error } = response;
         tasksData = tasks || [];
         tasksSha = sha;
         renderTasks();
@@ -142,6 +201,27 @@ function createTaskElement(task) {
         SafeRender.renderMarkdownInto(details, task.details, { preprocess: preprocessMarkdownTables });
         content.appendChild(details);
     }
+    if (task[RECORD_SUMMARY] && task.hasDetails) {
+        const toggle = document.createElement('button');
+        toggle.type = 'button';
+        toggle.className = 'btn btn-secondary';
+        toggle.textContent = '詳細を表示';
+        toggle.addEventListener('click', async event => {
+            event.stopPropagation();
+            toggle.disabled = true;
+            try {
+                const { record } = await DataAPI.getRecord('tasks', task.id);
+                const details = document.createElement('div');
+                details.className = 'task-details markdown-body';
+                SafeRender.renderMarkdownInto(details, record.details ?? '', { preprocess: preprocessMarkdownTables });
+                toggle.replaceWith(details);
+            } catch (error) {
+                showToast(error.message, 'error');
+                toggle.disabled = false;
+            }
+        });
+        content.appendChild(toggle);
+    }
 
     const deleteButton = document.createElement('button');
     deleteButton.type = 'button';
@@ -163,12 +243,33 @@ function createTaskElement(task) {
  * タスクステータス切り替え
  */
 async function toggleTaskStatus(taskId) {
-    const updated = tasksData.map(task => {
-        if (task.id !== taskId) return task;
+    const task = tasksData.find(item => item.id === taskId);
+    if (!task) return;
+    const expected = DataAPI.recordRevision('tasks', taskId);
+    let change = taskStatusChanges.get(taskId);
+    if (!change || change.source !== task) {
         const status = task.status === 'DONE' ? 'TODO' : 'DONE';
-        return { ...task, status, completed_at: status === 'DONE' ? new Date().toISOString() : null };
-    });
-    if (!await saveTasks(updated)) renderTasks();
+        let base = task;
+        if (task[RECORD_SUMMARY]) {
+            try {
+                const response = await DataAPI.getRecord('tasks', taskId);
+                if (response.revision !== expected) throw new Error('別の端末でタスクが更新されました。最新の一覧を確認してください。');
+                base = response.record;
+            } catch (error) {
+                showToast(error.message, 'warning');
+                renderTasks();
+                return;
+            }
+        }
+        const record = { ...base, status, completed_at: status === 'DONE' ? new Date().toISOString() : null };
+        change = { source: task, record };
+        taskStatusChanges.set(taskId, change);
+    }
+    if (await saveTasks(tasksData.map(item => item === task ? change.record : item), { id: taskId, expected, record: change.record })) {
+        taskStatusChanges.delete(taskId);
+    } else {
+        renderTasks();
+    }
 }
 
 function clearTaskPreviewTimer() {
@@ -293,7 +394,11 @@ function handleTaskDetailsTabKeydown(event) {
  * 新規タスクモーダルを開く
  */
 function openAddTaskModal() {
+    taskOpenSequence++;
     currentEditingTaskId = null;
+    taskEditorRevision = null;
+    taskEditorRecord = null;
+    newTaskIdentity = { id: crypto.randomUUID(), created_at: new Date().toISOString() };
     document.getElementById('modal-title').textContent = '新規タスク';
     document.getElementById('task-title').value = '';
     document.getElementById('task-category').value = 'Planning';
@@ -308,11 +413,26 @@ function openAddTaskModal() {
 /**
  * 編集モーダルを開く
  */
-function openEditTaskModal(taskId) {
-    const task = tasksData.find(t => t.id === taskId);
+async function openEditTaskModal(taskId) {
+    const sequence = ++taskOpenSequence;
+    let task = tasksData.find(t => t.id === taskId);
     if (!task) return;
+    let revision = DataAPI.recordRevision('tasks', taskId);
+    if (task[RECORD_SUMMARY]) {
+        try {
+            const response = await DataAPI.getRecord('tasks', taskId);
+            if (sequence !== taskOpenSequence || activeModal || !document.getElementById('tasks-view').classList.contains('active')) return;
+            task = response.record;
+            revision = response.revision;
+        } catch (error) {
+            showToast(error.message, 'error');
+            return;
+        }
+    }
 
     currentEditingTaskId = taskId;
+    taskEditorRevision = revision;
+    taskEditorRecord = task;
     document.getElementById('modal-title').textContent = 'タスク編集';
     document.getElementById('task-title').value = task.title;
     document.getElementById('task-category').value = task.category;
@@ -345,32 +465,57 @@ async function saveTask() {
     };
 
     let updated;
+    let record;
     if (currentEditingTaskId != null) {
         const taskIndex = tasksData.findIndex(t => t.id === currentEditingTaskId);
         if (taskIndex < 0) {
             showToast('編集対象のタスクが見つかりません', 'error');
             return;
         }
-        updated = tasksData.map((task, index) => index === taskIndex ? { ...task, ...taskData } : task);
+        record = { ...taskEditorRecord, ...taskData };
+        updated = tasksData.map((task, index) => index === taskIndex ? record : task);
     } else {
         const newId = tasksData.reduce((max, task) => {
             const id = Number(task.id);
             return Number.isFinite(id) ? Math.max(max, id) : max;
         }, 0) + 1;
-        updated = [...tasksData, {
-            id: newId,
+        record = {
+            id: DataAPI.usesRecords('tasks') ? newTaskIdentity.id : newId,
             ...taskData,
             status: 'TODO',
-            created_at: new Date().toISOString(),
+            created_at: newTaskIdentity.created_at,
             completed_at: null
-        }];
+        };
+        updated = tasksData.some(task => task.id === record.id)
+            ? tasksData.map(task => task.id === record.id ? record : task)
+            : [...tasksData, record];
     }
 
     const saveButton = document.getElementById('save-task');
     saveButton.disabled = true;
-    const didSave = await saveTasks(updated);
+    const change = { id: record.id, expected: taskEditorRevision, record };
+    let pending;
+    const key = taskDraftPrefix() + JSON.stringify([record.id, change.expected]);
+    if (DataAPI.usesRecords('tasks') && change.expected !== undefined) {
+        try {
+            pending = JSON.stringify(change);
+            localStorage.setItem(key, pending);
+            updatePendingTaskButton();
+        } catch {
+            showToast('端末に下書きを保存できません。反映を確認するまで画面を閉じないでください。', 'warning', 5500);
+        }
+    }
+    const didSave = await saveTasks(updated, change);
     saveButton.disabled = false;
     if (!didSave) return;
+    if (pending) {
+        try {
+            if (localStorage.getItem(key) === pending) localStorage.removeItem(key);
+            updatePendingTaskButton();
+        } catch {
+            // The pending copy can safely be retried if the browser denied removal.
+        }
+    }
 
     captureTaskEditorSnapshot();
     clearTaskPreviewTimer();
@@ -383,13 +528,15 @@ async function saveTask() {
 async function deleteTask(taskId) {
     if (!confirm('このタスクを削除しますか？')) return;
 
-    await saveTasks(tasksData.filter(t => t.id !== taskId));
+    await saveTasks(tasksData.filter(t => t.id !== taskId), {
+        id: taskId, expected: DataAPI.recordRevision('tasks', taskId), record: null
+    });
 }
 
 /**
  * Tasks保存（GitHub API）
  */
-async function saveTasks(updated) {
+async function saveTasks(updated, change) {
     if (!DataAPI.canWrite('tasks')) {
         showToast(DataAPI.readOnlyMessage('tasks'), 'warning');
         return false;
@@ -402,7 +549,7 @@ async function saveTasks(updated) {
     try {
         showLoading(true);
         showToast('Saving tasks to GAS...', 'info', 1200);
-        const result = await DataAPI.updateTasks(updated);
+        const result = await DataAPI.updateTasks(updated, change);
         tasksData = updated;
         if (result.content && result.content.sha) {
             tasksSha = result.content.sha;
@@ -443,7 +590,7 @@ async function saveTasks(updated) {
         return true;
     } catch (error) {
         console.error('Failed to save tasks:', error);
-        showToast('タスクの保存に失敗しました', 'error');
+        showToast(`タスクの保存に失敗しました。${error.message}`, 'error', 6500);
         return false;
     } finally {
         taskSavePending = false;
@@ -532,10 +679,30 @@ function preprocessMarkdownTables(text) {
 // イベントリスナー
 document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('add-task-btn').addEventListener('click', openAddTaskModal);
+    document.getElementById('recover-task-draft').addEventListener('click', restorePendingTask);
+    document.getElementById('discard-task-draft').addEventListener('click', () => {
+        const pending = getPendingTask();
+        if (!pending || !confirm(`「${pending.record.title}」の下書きを破棄しますか？`)) return;
+        try {
+            localStorage.removeItem(pending.key);
+            updatePendingTaskButton();
+        } catch {
+            showToast('下書きを破棄できませんでした。', 'warning');
+        }
+    });
+    updatePendingTaskButton();
     document.getElementById('save-task').addEventListener('click', saveTask);
     document.getElementById('hide-completed').addEventListener('change', renderTasks);
     document.getElementById('filter-category').addEventListener('change', renderTasks);
-    document.getElementById('task-search').addEventListener('input', renderTasks);
+    let taskSearchTimer;
+    document.getElementById('task-search').addEventListener('input', event => {
+        clearTimeout(taskSearchTimer);
+        if (event.target.value.trim() && tasksData.some(task => task[RECORD_SUMMARY])) {
+            taskSearchTimer = setTimeout(loadTasks, 220);
+        } else {
+            renderTasks();
+        }
+    });
     document.getElementById('task-details').addEventListener('input', scheduleTaskDetailsPreview);
 
     document.querySelectorAll('.task-details-tab').forEach(tab => {

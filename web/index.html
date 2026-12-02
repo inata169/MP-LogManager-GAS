@@ -50,6 +50,10 @@
                 <h2>Tasks</h2>
                 <button id="add-task-btn" class="btn btn-primary">+ 新規</button>
             </div>
+            <div id="task-pending-actions" hidden>
+                <button id="recover-task-draft" class="btn btn-secondary" type="button">保存を確認できなかったタスクを開く</button>
+                <button id="discard-task-draft" class="btn btn-secondary" type="button">この下書きを破棄</button>
+            </div>
 
             <div class="filter-bar">
                 <div class="search-container">
@@ -281,11 +285,11 @@
     <script src="js/safe-render.js?v=2.4.3"></script>
     <script src="vendor/highlight/highlight.min.js"></script>
     <script src="vendor/easymde/easymde.min.js"></script>
-    <script src="js/api.js?v=2.4.3"></script>
-    <script src="js/tasks.js?v=2.4.3-perf1"></script>
+    <script src="js/api.js?v=2.4.3-perf2"></script>
+    <script src="js/tasks.js?v=2.4.3-perf2"></script>
     <script src="js/journal-images.js?v=2.4.3"></script>
-    <script src="js/journal.js?v=2.4.3-perf1"></script>
-    <script src="js/app.js?v=2.4.3-perf1"></script>
+    <script src="js/journal.js?v=2.4.3-perf2"></script>
+    <script src="js/app.js?v=2.4.3-perf2"></script>
 
     <dialog id="journal-image-viewer" aria-label="添付画像">
         <form method="dialog"><button class="btn btn-secondary" autofocus>閉じる</button></form>

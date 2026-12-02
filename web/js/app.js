@@ -54,10 +54,10 @@ function loadViewData(view) {
     requestedViews.add(view);
     const section = document.getElementById(`${view}-view`);
     const status = section.querySelector('[data-collection-loading]');
-    status.hidden = false;
+    if (view === 'tasks') status.hidden = false;
     const load = view === 'tasks' ? loadTasks : loadJournals;
     const request = load().finally(() => {
-        status.hidden = true;
+        if (view === 'tasks') status.hidden = true;
         collectionLoads.delete(view);
     });
     collectionLoads.set(view, request);
@@ -135,7 +135,7 @@ function initNavigation() {
             views.forEach(v => v.classList.remove('active'));
             document.getElementById(`${viewName}-view`).classList.add('active');
             if (gasAPI.hasUrl() && !requestedViews.has(viewName)) loadViewData(viewName);
-            if (viewName === 'journal') JournalImages.render();
+            if (viewName === 'journal') activateJournalView();
         });
     });
 }
@@ -584,22 +584,23 @@ function initSync() {
 
         try {
             showToast('Google と同期中...', 'info');
+            const syncTasks = isSyncEnabled ? await DataAPI.tasksForSync(tasksData) : tasksData;
             const syncResults = [];
             const calendarStats = {
-                eligible: tasksData.filter(t => t.sync_calendar !== false && t.status !== 'DONE' && t.due_date).length,
-                skippedNoDate: tasksData.filter(t => t.sync_calendar !== false && t.status !== 'DONE' && !t.due_date).length,
-                skippedPerTaskOff: tasksData.filter(t => t.sync_calendar === false && t.status !== 'DONE').length,
-                completedExcluded: tasksData.filter(t => t.status === 'DONE').length
+                eligible: syncTasks.filter(t => t.sync_calendar !== false && t.status !== 'DONE' && t.due_date).length,
+                skippedNoDate: syncTasks.filter(t => t.sync_calendar !== false && t.status !== 'DONE' && !t.due_date).length,
+                skippedPerTaskOff: syncTasks.filter(t => t.sync_calendar === false && t.status !== 'DONE').length,
+                completedExcluded: syncTasks.filter(t => t.status === 'DONE').length
             };
             
             if (localStorage.getItem('sync_calendar') === 'true') {
                 console.log('Manual sync: Calendar...');
                 showToast(`Calendar sync check: ${calendarStats.eligible} sent, ${calendarStats.skippedNoDate} no due date, ${calendarStats.skippedPerTaskOff} per-task off, ${calendarStats.completedExcluded} completed excluded.`, 'info', 6000);
-                syncResults.push(DataAPI.syncCalendar(tasksData).then(r => ({ type: 'Calendar', ...r })));
+                syncResults.push(DataAPI.syncCalendar(syncTasks).then(r => ({ type: 'Calendar', ...r })));
             }
             if (localStorage.getItem('sync_gtasks') === 'true') {
                 console.log('Manual sync: GTasks...');
-                syncResults.push(DataAPI.syncGTasks(tasksData).then(r => ({ type: 'Tasks', ...r })));
+                syncResults.push(DataAPI.syncGTasks(syncTasks).then(r => ({ type: 'Tasks', ...r })));
             }
 
             if (syncResults.length === 0) {

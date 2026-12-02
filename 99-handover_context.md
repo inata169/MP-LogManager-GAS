@@ -2,6 +2,8 @@
 
 ## Issue #25 working changes
 
+The follow-up introduces the indexed v2 manifest on the first compatible record write. Tasks and Journal send a single record mutation with its expected revision. Lists use the manifest and details load on demand. IndexedDB reuses a validated list across app restarts. Current GAS still supports full-array reads, while indexed collections reject older full-array writes. The optional owner function `cleanupRetiredCollectionParts` moves eligible files to the Trash after retention. The new code requires shared-root deployment coordination plus isolated live GAS validation before release.
+
 The initial tab renders before background preloading; writes reuse unchanged Drive parts, including parts that changed position. The Web App still sends complete collections and manual Google sync uses the same API. Storage tests cover legacy reads, the migration backup, multipart edits and interrupted publication. The [OpenSpec design](openspec/changes/improve-collection-performance/design.md) records the local benchmark, conflict and retry design for differential saves, and criteria for the next Journal read optimization. Live GAS timing remains pending. Upgrade all GAS deployments sharing the same Drive roots before writing a manifest that references reused parts, as described in the [storage guide](docs/DRIVE_STORAGE.md).
 
 ## Current Status

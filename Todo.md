@@ -4,7 +4,8 @@
 
 - [x] Implement initial-tab loading and unchanged part reuse. Compare the previous and current behavior in Chromium with synthetic data and verify Drive compatibility and backup behavior in the mock.
 - [x] Document the record-level save and conflict-handling design.
-- [ ] Measure live GAS startup and save latency using disposable collections. Use cold and repeat startup results to choose Journal range loading or IndexedDB startup caching.
+- [x] Implement individual record saves and retry, indexed lists and date reads, IndexedDB revalidation, and deferred part cleanup.
+- [ ] Measure live GAS startup and save latency using disposable collections. Compare first render, first Journal body display, and confirmed saves for cold and warm starts.
 - [ ] Coordinate GAS updates for shared Drive roots before release.
 
 ## Completed
