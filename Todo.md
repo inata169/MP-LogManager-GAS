@@ -5,7 +5,14 @@
 - [x] Implement initial-tab loading and unchanged part reuse. Compare the previous and current behavior in Chromium with synthetic data and verify Drive compatibility and backup behavior in the mock.
 - [x] Document the record-level save and conflict-handling design.
 - [x] Implement individual record saves and retry, indexed lists and date reads, IndexedDB revalidation, and deferred part cleanup.
-- [ ] Measure live GAS startup and save latency using disposable collections. Compare first render, first Journal body display, and confirmed saves for cold and warm starts.
+- [x] Prepare separate test Apps Script projects and Drive subfolders. Verify four synthetic Tasks and four Journal entries in each environment.
+- [x] Compare the Tasks list, list recheck, Journal body, and one confirmed Journal save in live GAS using disposable collections. Verify readback for each measured save.
+- [x] Measure the full Tasks screen at startup and reload in desktop Chrome against disposable live GAS and Drive data. Verify IndexedDB reuse and live revalidation.
+- [x] Prepare the editor-only startup pages and result summaries for physical iPhone Safari testing.
+- [x] Distinguish pending cache revalidation from a true offline fallback and require both live collection reads to confirm a candidate startup measurement.
+- [x] Record candidate startup and IndexedDB reopen in Chrome on a physical iPhone.
+- [x] Record the baseline in Chrome on the same iPhone and compare it with the candidate.
+- [ ] Verify startup in Safari and when launched as an installed PWA on a physical iPhone.
 - [ ] Coordinate GAS updates for shared Drive roots before release.
 
 ## Completed

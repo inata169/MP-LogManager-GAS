@@ -89,12 +89,14 @@ async function loadJournals() {
     const query = document.getElementById('journal-search').value.trim();
     const date = query ? undefined : currentDate;
     const status = document.getElementById('journal-view').querySelector('[data-collection-loading]');
+    status.textContent = 'ジャーナルを読み込み中…';
     status.hidden = false;
     try {
         const response = await DataAPI.getJournals(date, cached => {
             if (journalsData.length || sequence !== journalLoadSequence) return;
             journalsData = cached;
             renderJournals(false);
+            status.textContent = '保存済みの一覧を表示しています。最新版を確認中…';
         });
         if (!response || sequence !== journalLoadSequence) return;
         const { journals, sha, isCache } = response;
@@ -127,10 +129,7 @@ async function loadJournals() {
         }
         renderJournals(!preserveEditor && document.getElementById('journal-view').classList.contains('active'));
 
-        if (isCache) {
-            // Tasks側と重複を避けるため、ここではクラス付与のみ行う
-            document.getElementById('app-main').classList.add('cache-mode');
-        }
+        setCollectionCacheFallback('journal', isCache);
     } catch (error) {
         if (sequence !== journalLoadSequence) return;
         console.error('Failed to load journals:', error);

@@ -20,7 +20,7 @@ const MODAL_FOCUSABLE_SELECTOR = [
 
 // アプリ初期化
 document.addEventListener('DOMContentLoaded', async () => {
-    console.log('MP-LogManager Web App v2.4.3 loading...');
+    console.log('MP-LogManager Web App v2.5.0 loading...');
     initTheme();
     initNavigation();
     initModals();
@@ -54,7 +54,10 @@ function loadViewData(view) {
     requestedViews.add(view);
     const section = document.getElementById(`${view}-view`);
     const status = section.querySelector('[data-collection-loading]');
-    if (view === 'tasks') status.hidden = false;
+    if (view === 'tasks') {
+        status.textContent = 'タスクを読み込み中…';
+        status.hidden = false;
+    }
     const load = view === 'tasks' ? loadTasks : loadJournals;
     const request = load().finally(() => {
         if (view === 'tasks') status.hidden = true;
@@ -62,6 +65,16 @@ function loadViewData(view) {
     });
     collectionLoads.set(view, request);
     return request;
+}
+
+function updateCollectionCacheWarning() {
+    const main = document.getElementById('app-main');
+    main.classList.toggle('cache-mode', !!main.querySelector('.view.active.cache-fallback'));
+}
+
+function setCollectionCacheFallback(view, fallback) {
+    document.getElementById(`${view}-view`).classList.toggle('cache-fallback', fallback);
+    updateCollectionCacheWarning();
 }
 
 function handleSaveShortcut(event) {
@@ -134,6 +147,7 @@ function initNavigation() {
             // ビューの切り替え
             views.forEach(v => v.classList.remove('active'));
             document.getElementById(`${viewName}-view`).classList.add('active');
+            updateCollectionCacheWarning();
             if (gasAPI.hasUrl() && !requestedViews.has(viewName)) loadViewData(viewName);
             if (viewName === 'journal') activateJournalView();
         });

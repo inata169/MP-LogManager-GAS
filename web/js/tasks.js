@@ -68,25 +68,24 @@ function restorePendingTask() {
  */
 async function loadTasks() {
     try {
+        const status = document.querySelector('#tasks-view [data-collection-loading]');
         const list = !document.getElementById('task-search').value.trim();
         const response = await DataAPI.getTasks(cached => {
             // Keep the data used by an open editor until the server check completes.
             if (tasksData.length) return;
             tasksData = cached;
             renderTasks();
-            document.getElementById('app-main').classList.add('cache-mode');
+            status.textContent = '保存済みの一覧を表示しています。最新版を確認中…';
         }, list);
         if (!response) return;
         const { tasks, sha, isCache, error } = response;
         tasksData = tasks || [];
         tasksSha = sha;
         renderTasks();
+        setCollectionCacheFallback('tasks', isCache);
 
         if (isCache) {
             showToast(`オフラインまたは接続エラーのため、キャッシュデータを表示しています (${error})`, 'warning', 6000);
-            document.getElementById('app-main').classList.add('cache-mode');
-        } else {
-            document.getElementById('app-main').classList.remove('cache-mode');
         }
     } catch (error) {
         console.error('Failed to load tasks:', error);

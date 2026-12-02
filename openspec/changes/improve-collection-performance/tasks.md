@@ -13,5 +13,9 @@
 - [x] Verify legacy arrays, previous manifests, migration backup, multipart edits, and retry in the Drive mock.
 - [x] Compare first-list and one-record save times in Chromium using synthetic data.
 - [x] Verify record conflicts, retries, unchanged snapshots, and date and detail reads using synthetic data.
-- [ ] Measure live Apps Script and Drive timings on a disposable deployment and verify the physical iPhone flow.
+- [x] Measure live Apps Script and Drive timings in owner-only test Web Apps with disposable data.
+- [x] Verify full Tasks screen startup and IndexedDB reload in desktop Chrome against live test data.
+- [x] Verify candidate startup and IndexedDB reload against test data in Chrome on a physical iPhone.
+- [x] Compare baseline and candidate startup in Chrome on the same iPhone.
+- [ ] Verify Safari and installed PWA startup.
 - [ ] Coordinate upgrades of deployments that use the same Drive roots before releasing.

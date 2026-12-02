@@ -2,13 +2,19 @@
 
 ## Issue #25 collection performance
 
+- Created separate Baseline and Candidate Apps Script projects and test Drive subfolders under `MP-LogManager-PR26-Test`. Each project's setup run saved and read back four synthetic Tasks and four synthetic Journal entries.
+- Measured five rounds per version in owner-only test Web Apps. Browser median timings changed from 4.188 to 2.145 s for the Tasks list, 4.600 to 1.700 s for the repeat check, 4.470 to 4.365 s for the Journal body, and 15.078 to 6.081 s for one Journal save. All ten saves passed readback. See the [benchmark method and results](openspec/changes/improve-collection-performance/design.md#live-apps-script-and-drive-benchmark).
+- Ran five first-load and reload pairs per version on the full Tasks screen in Chrome with live test Drive data. Median first display fell from 10.465 to 2.309 s. On reload, Tasks appeared at 8.410 s on baseline and 0.138 s on candidate. The candidate then confirmed the current snapshot at 1.863 s. IndexedDB reuse and conditional GET passed in all five candidate reloads. See the [startup benchmark](openspec/changes/improve-collection-performance/design.md#web-app-startup-on-live-test-data).
+- Prepared both editor-only startup pages for iPhone Safari. The pages now use a device-width viewport and show median timings and the candidate's confirmed IndexedDB reuse count. Physical Safari results are pending.
+- Corrected the candidate's cache warning after the iPhone test showed the orange banner. Pending startup revalidation now displays a checking status. The visible tab's warning is set only when its load falls back to cached data. The candidate runner reports actual collection failures and only completes after both live reads pass in each round.
+- The user ran both versions in Chrome on the same iPhone. The five-round medians changed from 6,901 to 2,271 ms for first display, 5,266 to 75 ms for display on reload, and 5,266 to 1,957 ms for confirmation on reload. Both collections finished live validation in every round and all five candidate reloads used IndexedDB. See the [iPhone results](openspec/changes/improve-collection-performance/design.md#startup-comparison-on-physical-iphone-chrome).
 - The follow-up adds single-record saves, stable IDs, revision conflicts, and recovery after lost responses. Indexed saves read the root and affected part and defer Trash operations.
 - Indexed lists load from the manifest, and the Web App fetches full records on demand. Journal requests the selected date. The Web App uses IndexedDB to reopen a cached list and check its version before permitting writes.
 - Chromium verified desktop and mobile-width editing, independent views, stale drafts, Journal date and search behavior, recovery of a lost-response Task creation after reload, and unchanged-cache revalidation.
 - The Web App requests the initial tab first. The background collection uses its own loading indicator and shares a pending read when opened.
 - GAS reuses byte-identical parts and keeps the committed snapshot readable during failed writes. For a one-record edit across three parts, the Drive mock counted one new part and one trash operation instead of three each. The complete JSON request and the four file reads are retained.
 - Chromium verified Tasks saves and Journal search on 1280 px and 390 px layouts with synthetic data. The OpenSpec design records measured timings, the record-level mutation design, and the remaining live tests.
-- Live timing and a coordinated upgrade of GAS deployments sharing the same Drive roots remain pending.
+- Safari and installed PWA startup checks, plus coordination of GAS deployments sharing Drive roots, remain pending.
 
 ## v2.4.3 Journal image attachments
 
