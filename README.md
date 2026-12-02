@@ -1,11 +1,11 @@
 # MP-LogManager (GAS Edition) 🚀
 
-[![Version](https://img.shields.io/badge/version-2.4.3-orange.svg)](https://github.com/inata169/MP-LogManager-GAS/releases/tag/v2.4.3)
+[![Version](https://img.shields.io/badge/version-2.5.0-orange.svg)](https://github.com/inata169/MP-LogManager-GAS/releases/tag/v2.5.0)
 ![License](https://img.shields.io/badge/license-MIT-blue.svg)
 
 **MP-LogManager (GAS Edition)** は、医学物理士の日常業務を支えるタスク管理・日報アプリケーションです。アプリ本体は GitHub Pages で配信し、タスクと日報は Google Apps Script（GAS）経由で自分の Google Drive に保存します。
 
-[Web アプリを開く](https://inata169.github.io/MP-LogManager-GAS/web/) · [v2.4.3 の変更点](RELEASE_NOTES_v2.4.3.md)
+[Web アプリを開く](https://inata169.github.io/MP-LogManager-GAS/web/) · [v2.5.0 の変更点](RELEASE_NOTES_v2.5.0.md)
 
 ---
 

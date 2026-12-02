@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PR #26 GAS・Drive 実測</title>
+<style>
+    body { font: 16px system-ui, sans-serif; max-width: 900px; margin: 2rem auto; padding: 0 1rem; }
+    button { padding: .55rem 1rem; font: inherit; }
+    pre { padding: .75rem; background: #f2f5f9; white-space: pre-wrap; }
+</style>
+<h1>PR #26 GAS・Drive 実測 <span id="variant"></span></h1>
+<p>テスト用Driveデータだけで5回測定します。測定中はこの画面を表示してください。</p>
+<button id="run" type="button">5回測定</button>
+<p id="progress" role="status"></p>
+<p id="display"></p>
+<pre id="results"></pre>
+<script>
+const variant = 'PR26_VARIANT';
+const date = 'PR26_FIXTURE_DATE';
+const id = 2;
+const candidate = variant === 'candidate';
+const display = document.getElementById('display');
+const results = document.getElementById('results');
+const progress = document.getElementById('progress');
+const button = document.getElementById('run');
+const bytes = value => new TextEncoder().encode(value).length;
+const paint = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+const rpc = (operation, payload) => new Promise((resolve, reject) => {
+    google.script.run.withSuccessHandler(resolve).withFailureHandler(reject).pr26BenchmarkRequest(operation, JSON.stringify(payload));
+});
+
+async function call(operation, payload) {
+    const response = await rpc(operation, payload);
+    const data = JSON.parse(response.body);
+    if (data.error) throw new Error(data.error);
+    return { data, serverMs: response.ms, jsonBytes: bytes(response.body) };
+}
+
+async function showTasks(cached) {
+    const start = performance.now();
+    if (cached) {
+        display.textContent = cached.records.map(record => record.title).join(' / ');
+        await paint();
+    }
+    const cachePaint = cached ? performance.now() - start : null;
+    const response = await call('get', candidate
+        ? { type: 'tasks', format: 'records', view: 'list', ...(cached ? { known: cached.snapshot } : {}) }
+        : { type: 'tasks' });
+    const records = response.data.unchanged ? cached?.records : candidate ? response.data.records : response.data;
+    if (records?.length !== 4) throw new Error('Unexpected Tasks fixture.');
+    display.textContent = records.map(record => record.title).join(' / ');
+    await paint();
+    return { totalMs: performance.now() - start, cachePaint, serverMs: response.serverMs, jsonBytes: response.jsonBytes,
+        cache: candidate ? { records, snapshot: response.data.snapshot } : null };
+}
+
+async function oneRound() {
+    const list = await showTasks(null);
+    const recheck = await showTasks(list.cache);
+    const start = performance.now();
+    const collection = await call('get', candidate
+        ? { type: 'journals', date, format: 'records', view: 'list' }
+        : { type: 'journals' });
+    const detail = candidate ? await call('get', { type: 'journals', format: 'record', id: JSON.stringify(id) }) : null;
+    const record = detail ? detail.data.record : collection.data.find(row => row.id === id);
+    if (!record?.title.startsWith('PR26 synthetic journals #2') || record.date !== date) throw new Error('Unexpected Journal fixture.');
+    display.textContent = record.content;
+    await paint();
+    const journal = { totalMs: performance.now() - start, serverMs: collection.serverMs + (detail?.serverMs ?? 0),
+        jsonBytes: collection.jsonBytes + (detail?.jsonBytes ?? 0) };
+
+    const updated = { ...record, title: 'PR26 synthetic journals #2 ' + (record.title.endsWith(' A') ? 'B' : 'A') };
+    const payload = candidate
+        ? { type: 'collection_record', data: { collection: 'journals', id, expected: detail.data.revision, record: updated } }
+        : { type: 'journals', data: collection.data.map(row => row.id === id ? updated : row) };
+    const savedAt = performance.now();
+    const result = await call('post', payload);
+    if (result.data.status !== 'success') throw new Error('Save was not confirmed: ' + result.data.status);
+    display.textContent = '保存確認済み';
+    await paint();
+    const save = { totalMs: performance.now() - savedAt, serverMs: result.serverMs, jsonBytes: bytes(JSON.stringify(payload)) };
+    const readback = await call('get', detail ? { type: 'journals', format: 'record', id: JSON.stringify(id) } : { type: 'journals' });
+    const stored = detail ? readback.data.record : readback.data.find(row => row.id === id);
+    if (!stored || stored.title !== updated.title || stored.content !== updated.content) throw new Error('Saved content could not be verified.');
+    return { list, recheck, journal, save };
+}
+
+document.getElementById('variant').textContent = variant;
+button.addEventListener('click', async () => {
+    button.disabled = true;
+    results.textContent = '操作: ブラウザ ms / GAS ms / JSON B\n';
+    const metric = item => [Math.round(item.totalMs), item.serverMs, item.jsonBytes].join(' / ');
+    try {
+        for (let index = 1; index <= 5; index++) {
+            progress.textContent = `測定中 ${index} / 5`;
+            const { list, recheck, journal, save } = await oneRound();
+            results.textContent += `${index} Task一覧 ${metric(list)} | 再確認 ${metric(recheck)} | Journal本文 ${metric(journal)} | 保存 ${metric(save)}`
+                + (recheck.cachePaint === null ? '' : ` | キャッシュ表示 ${Math.round(recheck.cachePaint)} ms`) + '\n';
+        }
+        progress.textContent = '測定完了。保存後の読み戻しを5回確認しました。';
+    } catch (error) {
+        progress.textContent = `測定中断: ${error.message}`;
+    } finally {
+        button.disabled = false;
+    }
+});
+</script>
+</html>

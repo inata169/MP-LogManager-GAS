@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MP-LogManager 起動測定</title>
+<style>
+    body { font: 15px system-ui, sans-serif; margin: 1rem; }
+    h1 { font-size: 1.35rem; }
+    button { min-height: 44px; padding: .5rem 1rem; font: inherit; }
+    #summary { white-space: pre-line; font-weight: 600; }
+    pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+    iframe { box-sizing: border-box; width: 100%; height: 65vh; border: 1px solid #c2c8d0; }
+</style>
+<h1>MP-LogManager 起動測定 <span id="variant"></span></h1>
+<button id="run" type="button">初回・再読み込みを5回測定</button>
+<p id="progress" role="status">測定中はこの画面を開いたままにしてください。</p>
+<p id="summary"></p>
+<pre id="results"></pre>
+<iframe id="app" title="検証用 MP-LogManager"></iframe>
+<script>
+window.addEventListener('error', event => {
+    document.getElementById('progress').textContent = '計測ページのエラー ' + event.message;
+});
+</script>
+<script data-runner>
+const variant = 'PR26_VARIANT';
+const button = document.getElementById('run');
+const progress = document.getElementById('progress');
+const summary = document.getElementById('summary');
+const results = document.getElementById('results');
+const frame = document.getElementById('app');
+let active;
+let appId;
+
+function connectApp(testId, cacheKey) {
+    const endpoint = new URL(`https://pr26-test.invalid/${cacheKey}`);
+    window.pr26TestEndpoint = endpoint.href;
+
+    window.fetch = async (resource, options) => {
+        const url = new URL(resource);
+        const type = url.searchParams.get('type');
+        if (url.origin !== endpoint.origin || url.pathname !== endpoint.pathname
+                || (options?.method ?? 'GET') !== 'GET' || !['tasks', 'journals'].includes(type)) {
+            throw new Error('Only synthetic collection reads are enabled.');
+        }
+        const body = await parent.pr26StartupRPC(testId, Object.fromEntries(url.searchParams));
+        return new Response(body, { headers: { 'Content-Type': 'application/json' } });
+    };
+
+    document.addEventListener('DOMContentLoaded', () => {
+        for (const [type, label, method] of [['tasks', 'Tasks', 'getTasks'], ['journals', 'Journal', 'getJournals']]) {
+            const load = DataAPI[method].bind(DataAPI);
+            DataAPI[method] = async (...args) => {
+                try {
+                    const result = await load(...args);
+                    if (result?.isCache) {
+                        parent.pr26StartupEvent(testId, 'error', `${label} の最新版を取得できませんでした。${result.error}`);
+                    } else if (type === 'journals' && DataAPI.canWrite(type)) {
+                        parent.pr26StartupEvent(testId, 'journal-read');
+                    }
+                    return result;
+                } catch (error) {
+                    parent.pr26StartupEvent(testId, 'error', `${label} の読み込みに失敗しました。${error.message}`);
+                    throw error;
+                }
+            };
+        }
+        const list = document.getElementById('tasks-list');
+        const observer = new MutationObserver(() => {
+            const tasks = [...list.querySelectorAll('.task-item')];
+            if (tasks.length !== 4 || !tasks.every(task => task.textContent.includes('PR26 synthetic tasks'))) return;
+            const event = DataAPI.canWrite('tasks') ? 'confirmed' : 'cached';
+            requestAnimationFrame(() => requestAnimationFrame(() => parent.pr26StartupEvent(testId, event)));
+        });
+        observer.observe(list, { childList: true });
+    });
+    window.addEventListener('error', event => {
+        if (event.error) parent.pr26StartupEvent(testId, 'error', event.error.message);
+    });
+}
+
+window.pr26StartupRPC = async (testId, query) => {
+    if (appId !== testId) throw new Error('Inactive app document.');
+    const run = active;
+    const body = await new Promise((resolve, reject) => {
+        google.script.run.withSuccessHandler(resolve).withFailureHandler(reject).pr26StartupRead(JSON.stringify(query));
+    });
+    const payload = JSON.parse(body);
+    if (payload.error) throw new Error(payload.error);
+    if (run?.id === testId && query.type === 'tasks') {
+        if (query.known && (!payload.unchanged || payload.snapshot !== query.known)) {
+            throw new Error('The conditional Tasks read did not confirm the cached snapshot.');
+        }
+        run.revalidated = payload.unchanged === true;
+    }
+    return body;
+};
+
+window.pr26StartupEvent = (testId, event, error) => {
+    const run = active;
+    if (!run || run.id !== testId) return;
+    if (event === 'error') {
+        run.reject(new Error(error));
+        return;
+    }
+    if (event === 'journal-read') {
+        run.journalRead = true;
+    } else {
+        const elapsed = Math.round(performance.now() - run.start);
+        run.first ??= elapsed;
+        if (event === 'cached') run.cached = true;
+        if (event === 'confirmed') run.confirmed ??= elapsed;
+    }
+    run.finish();
+};
+
+async function launch(cacheKey) {
+    const id = crypto.randomUUID();
+    let timer;
+    try {
+        return await new Promise((resolve, reject) => {
+            const run = { id, reject, start: performance.now(), finish() {
+                if (this.confirmed !== undefined && this.journalRead) resolve(this);
+            } };
+            active = run;
+            appId = id;
+            timer = setTimeout(() => reject(new Error('Tasks or Journal did not finish loading.')), 90000);
+            const integration = `(${connectApp})(${JSON.stringify(id)}, ${JSON.stringify(cacheKey)});`;
+            const tag = 'scr' + 'ipt';
+            const app = new TextDecoder().decode(Uint8Array.from(atob(document.getElementById('app-data').textContent.trim()), c => c.charCodeAt(0)));
+            frame.srcdoc = app.replace('<head>', `<head><${tag}>${integration}</${tag}>`);
+        });
+    } finally {
+        clearTimeout(timer);
+        active = null;
+    }
+}
+
+document.getElementById('variant').textContent = variant;
+button.addEventListener('click', async () => {
+    button.disabled = true;
+    results.textContent = '';
+    summary.textContent = '';
+    const measurements = [];
+    try {
+        for (let index = 1; index <= 5; index++) {
+            const key = `${variant}/${crypto.randomUUID()}`;
+            progress.textContent = `測定中 ${index} / 5 初回`;
+            const first = await launch(key);
+            if (first.cached || first.revalidated) throw new Error('Unexpected cache during first startup.');
+            progress.textContent = `測定中 ${index} / 5 再読み込み`;
+            const repeat = await launch(key);
+            const cacheVerified = !!repeat.cached && repeat.revalidated;
+            measurements.push({ first: first.first, repeat: repeat.first, confirmed: repeat.confirmed, cacheVerified });
+            const cacheLabel = variant === 'baseline' ? '対象外' : cacheVerified ? '確認済み' : '未確認';
+            results.textContent += `${index} 初回 ${first.first} ms | 再表示 ${repeat.first} ms | 再確認 ${repeat.confirmed} ms | IndexedDB ${cacheLabel}\n`;
+        }
+        const median = name => measurements.map(item => item[name]).sort((a, b) => a - b)[2];
+        const cacheCount = measurements.filter(item => item.cacheVerified).length;
+        summary.textContent = `中央値　初回 ${median('first')} ms\n再表示 ${median('repeat')} ms　最新版確認 ${median('confirmed')} ms`
+            + (variant === 'candidate' ? `\nIndexedDB と最新版を確認 ${cacheCount} / 5 回` : '');
+        progress.textContent = '測定完了。Tasks と Journal の最新版を全5回で確認しました。';
+    } catch (error) {
+        progress.textContent = `測定中断 ${error.message}`;
+    } finally {
+        button.disabled = false;
+    }
+});
+</script>
+<pre id="app-data" hidden>PR26_APP_BASE64</pre>
+<script>
+const runner = document.createElement('script');
+runner.textContent = new TextDecoder().decode(Uint8Array.from(atob(document.getElementById('runner-data').textContent), c => c.charCodeAt(0)));
+document.head.append(runner);
+</script>
+</html>

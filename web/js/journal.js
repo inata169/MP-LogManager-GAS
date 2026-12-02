@@ -7,6 +7,14 @@ let journalsData = [];
 let journalsSha = '';
 let currentDate = formatLocalJournalDate(new Date());
 let currentEditingEntryId = null;
+let journalEditorRevision;
+let journalEditorRecord;
+let journalEntryRequest = 0;
+let journalEntryLoading = false;
+const journalHydratedRevisions = new WeakMap();
+let loadedJournalDate = null;
+let journalLoadDeferred = false;
+let journalLoadSequence = 0;
 let isCreatingJournalEntry = false;
 let easyMDE = null;
 let saveDraftTimeout = null;
@@ -73,11 +81,28 @@ function updateJournalLayoutState() {
  * Journals読み込み
  */
 async function loadJournals() {
+    if (journalWritePending) {
+        journalLoadDeferred = true;
+        return;
+    }
+    const sequence = ++journalLoadSequence;
+    const query = document.getElementById('journal-search').value.trim();
+    const date = query ? undefined : currentDate;
+    const status = document.getElementById('journal-view').querySelector('[data-collection-loading]');
+    status.textContent = 'ジャーナルを読み込み中…';
+    status.hidden = false;
     try {
-        showLoading(true);
-        const { journals, sha, isCache, error } = await DataAPI.getJournals();
+        const response = await DataAPI.getJournals(date, cached => {
+            if (journalsData.length || sequence !== journalLoadSequence) return;
+            journalsData = cached;
+            renderJournals(false);
+            status.textContent = '保存済みの一覧を表示しています。最新版を確認中…';
+        });
+        if (!response || sequence !== journalLoadSequence) return;
+        const { journals, sha, isCache } = response;
+        loadedJournalDate = response.date;
         const selectedId = currentEditingEntryId;
-        const before = journalsData.find(entry => entry.id === selectedId);
+        const before = journalEditorRecord ?? journalsData.find(entry => entry.id === selectedId);
         const title = document.getElementById('journal-title').value;
         const content = getJournalContent();
         const preserveEditor = selectedId === null
@@ -87,7 +112,11 @@ async function loadJournals() {
         journalsSha = sha;
         if (restoreJournalImagesFromRecord && !isCache) {
             if (!JournalImages.snapshot().length) {
-                JournalImages.reset(journalsData.find(entry => entry.id === selectedId)?.imageIds);
+                const editorKey = journalEditorKey;
+                const entry = journalsData.find(item => item.id === selectedId);
+                const original = entry?.[RECORD_SUMMARY] ? (await DataAPI.getRecord('journals', selectedId)).record : entry;
+                if (sequence !== journalLoadSequence || editorKey !== journalEditorKey) return;
+                if (!JournalImages.snapshot().length) JournalImages.reset(original?.imageIds);
             }
             restoreJournalImagesFromRecord = false;
         }
@@ -98,18 +127,23 @@ async function loadJournals() {
                 clearEditor();
             }
         }
-        renderJournals(!preserveEditor);
+        renderJournals(!preserveEditor && document.getElementById('journal-view').classList.contains('active'));
 
-        if (isCache) {
-            // Tasks側と重複を避けるため、ここではクラス付与のみ行う
-            document.getElementById('app-main').classList.add('cache-mode');
-        }
+        setCollectionCacheFallback('journal', isCache);
     } catch (error) {
+        if (sequence !== journalLoadSequence) return;
         console.error('Failed to load journals:', error);
         showToast(`Journalの読み込みに失敗しました: ${error.message}`, 'error');
     } finally {
-        showLoading(false);
+        if (sequence === journalLoadSequence) status.hidden = true;
     }
+}
+
+function activateJournalView() {
+    JournalImages.render();
+    if (currentEditingEntryId === null && !isCreatingJournalEntry && !journalEntryLoading
+        && document.getElementById('journal-title').value === DEFAULT_JOURNAL_TITLE && !getJournalContent()
+        && !JournalImages.snapshot().length) renderJournals();
 }
 
 /**
@@ -173,7 +207,9 @@ function createJournalEntryElement(entry, showDate) {
 
     const preview = document.createElement('div');
     preview.className = 'journal-entry-preview';
-    preview.textContent = entry.content
+    preview.textContent = entry[RECORD_SUMMARY]
+        ? (entry.preview ? entry.preview + '…' : entry.imageCount ? '画像 ' + entry.imageCount + ' 枚' : '')
+        : entry.content
         ? String(entry.content).substring(0, 50) + '...'
         : (entry.imageIds?.length ? '画像 ' + entry.imageIds.length + ' 枚' : '');
 
@@ -201,13 +237,38 @@ function createJournalEntryElement(entry, showDate) {
 /**
  * Journalエントリをエディタに読み込み
  */
-function loadJournalEntry(entryId) {
-    const entry = journalsData.find(j => j.id === entryId);
-    if (!entry) return;
+async function loadJournalEntry(entryId) {
+    const sequence = ++journalEntryRequest;
+    let entry = journalsData.find(j => j.id === entryId);
+    if (!entry) {
+        journalEntryLoading = false;
+        return;
+    }
+    let revision = journalHydratedRevisions.get(entry) ?? DataAPI.recordRevision('journals', entryId);
+    journalEntryLoading = Boolean(entry[RECORD_SUMMARY]);
+    if (journalEntryLoading) {
+        const editorKey = journalEditorKey;
+        try {
+            const response = await DataAPI.getRecord('journals', entryId);
+            if (sequence !== journalEntryRequest || editorKey !== journalEditorKey) return;
+            preserveJournalDraftOnLeave();
+            entry = response.record;
+            revision = response.revision;
+            journalHydratedRevisions.set(entry, revision);
+            journalsData = journalsData.map(item => item.id === entryId ? entry : item);
+        } catch (error) {
+            if (sequence === journalEntryRequest) showJournalSaveFeedback(error.message, 'error');
+            return;
+        } finally {
+            if (sequence === journalEntryRequest) journalEntryLoading = false;
+        }
+    }
 
     journalEditorKey = newJournalDraftKey();
     restoreJournalImagesFromRecord = false;
     currentEditingEntryId = entryId;
+    journalEditorRevision = revision;
+    journalEditorRecord = entry;
     isCreatingJournalEntry = false;
     isJournalListOpen = false;
     JournalImages.reset(entry.imageIds);
@@ -229,9 +290,13 @@ function loadJournalEntry(entryId) {
  * エディタをクリア
  */
 function clearEditor() {
+    journalEntryRequest++;
+    journalEntryLoading = false;
     journalEditorKey = newJournalDraftKey();
     restoreJournalImagesFromRecord = false;
     currentEditingEntryId = null;
+    journalEditorRevision = undefined;
+    journalEditorRecord = null;
     isCreatingJournalEntry = false;
     JournalImages.reset();
     document.getElementById('journal-title').value = DEFAULT_JOURNAL_TITLE;
@@ -286,14 +351,20 @@ function setJournalWritePending(pending) {
     document.querySelectorAll('.journal-delete-btn, #refresh-btn, #save-settings')
         .forEach(button => { button.disabled = pending; });
     if (pending) window.addEventListener('beforeunload', guardJournalUnload);
-    else window.removeEventListener('beforeunload', guardJournalUnload);
+    else {
+        window.removeEventListener('beforeunload', guardJournalUnload);
+        if (journalLoadDeferred) {
+            journalLoadDeferred = false;
+            setTimeout(loadJournals, 0);
+        }
+    }
 }
 
 /**
  * Journal保存
  */
 async function saveJournal() {
-    if (journalWritePending) return;
+    if (journalWritePending || journalEntryLoading) return;
     if (!DataAPI.canWrite('journals')) {
         showJournalSaveFeedback(DataAPI.readOnlyMessage('journals'), 'warning');
         saveDraft();
@@ -312,28 +383,52 @@ async function saveJournal() {
 
     const editingId = currentEditingEntryId;
     const editorKey = journalEditorKey;
+    const indexed = DataAPI.usesRecords('journals');
+    const expected = editingId === null ? null : journalEditorRevision;
     const previousAttempt = failedJournalDrafts.get(editorKey);
-    const existing = editingId === null && previousAttempt
+    let existing = !indexed && editingId === null && previousAttempt
         ? journalsData.find(entry => entry.id === previousAttempt.attemptedId && entry.created_at === previousAttempt.createdAt)
-        : journalsData.find(entry => entry.id === editingId);
+        : journalEditorRecord ?? journalsData.find(entry => entry.id === editingId);
+    if (existing?.[RECORD_SUMMARY]) {
+        const sequence = journalEntryRequest;
+        journalEntryLoading = true;
+        try {
+            const response = await DataAPI.getRecord('journals', existing.id);
+            if (editorKey !== journalEditorKey) return;
+            if (response.revision !== expected) throw new Error('別の端末で記録が変更されました。下書きを保持しています。');
+            existing = response.record;
+        } catch (error) {
+            if (editorKey === journalEditorKey) {
+                saveDraft();
+                showJournalSaveFeedback(error.message, 'error');
+            }
+            return;
+        } finally {
+            if (sequence === journalEntryRequest) journalEntryLoading = false;
+        }
+    }
     const date = existing?.date ?? currentDate;
-    if (editingId !== null && !existing &&
-        !confirm('元のエントリが見つかりません。この内容を選択中の日付に新規保存しますか？')) {
-        return;
+    if (editingId !== null && !existing) {
+        if (indexed) {
+            showJournalSaveFeedback('元の記録を確認できません。下書きを保持したまま、その日付を読み込み直してください。', 'warning');
+            saveDraft();
+            return;
+        }
+        if (!confirm('元のエントリが見つかりません。この内容を選択中の日付に新規保存しますか？')) return;
     }
     const saved = existing ? { ...existing, title, content } : {
-        id: journalsData.reduce((max, entry) => Math.max(max, Number(entry.id) || 0), 0) + 1,
+        id: indexed ? 'journal-' + editorKey : journalsData.reduce((max, entry) => Math.max(max, Number(entry.id) || 0), 0) + 1,
         date, title, content, created_at: previousAttempt?.createdAt ?? new Date().toISOString()
     };
     if (images.length || saved.imageIds) saved.imageIds = images.map(image => image.id);
-    const nextEntries = existing
-        ? journalsData.map(entry => entry === existing ? saved : entry)
+    const nextEntries = journalsData.some(entry => entry.id === saved.id)
+        ? journalsData.map(entry => entry.id === saved.id ? saved : entry)
         : [...journalsData, saved];
 
     pendingJournalEntry = saved;
     pendingJournalEditorKey = editorKey;
     const subject = `「${title}」`;
-    const result = await saveJournals(nextEntries, subject, images);
+    const result = await saveJournals(nextEntries, subject, images, { id: saved.id, expected, record: saved });
     pendingJournalEntry = null;
     pendingJournalEditorKey = null;
     const sameEditor = journalEditorKey === editorKey;
@@ -342,14 +437,14 @@ async function saveJournal() {
         const draft = sameEditor ? captureJournalDraft() : (detached ?? {
             entryId: editingId, title: rawTitle, content: rawContent, ...journalDraftImages(images)
         });
-        Object.assign(draft, { date, attemptedId: saved.id, createdAt: saved.created_at });
+        Object.assign(draft, { date, attemptedId: saved.id, createdAt: saved.created_at, revision: expected });
         setFailedJournalDraft(editorKey, draft);
         if (result) reportJournalSaved(result, subject);
         return;
     }
     if (detached && !sameEditor && (detached.title !== rawTitle || detached.content !== rawContent
         || !sameJournalImages(detached.imageIds, saved.imageIds))) {
-        setFailedJournalDraft(editorKey, { ...detached, entryId: saved.id });
+        setFailedJournalDraft(editorKey, { ...detached, entryId: saved.id, revision: result.revision });
     } else {
         setFailedJournalDraft(editorKey, null);
     }
@@ -358,6 +453,8 @@ async function saveJournal() {
     let suffix = '';
     if (sameEditor) {
         currentEditingEntryId = saved.id;
+        journalEditorRevision = result.revision;
+        journalEditorRecord = saved;
         isCreatingJournalEntry = false;
         if (titleInput.value === rawTitle && getJournalContent() === rawContent && !hasJournalImageEdits()) {
             titleInput.value = title;
@@ -373,12 +470,12 @@ async function saveJournal() {
 /**
  * GAS に受け付けられた内容だけを一覧に反映する。
  */
-async function saveJournals(nextEntries, subject, images = []) {
+async function saveJournals(nextEntries, subject, images, change) {
     setJournalWritePending(true);
     try {
         showJournalSaveFeedback(`${subject}を保存しています…` + (pendingJournalEntry ? ' ほかの作業を続けられます。' : ''));
         await JournalImages.upload(images);
-        const result = await DataAPI.updateJournals(nextEntries);
+        const result = await DataAPI.updateJournals(nextEntries, change);
         journalsData = nextEntries;
         if (result.content && result.content.sha) {
             journalsSha = result.content.sha;
@@ -386,7 +483,7 @@ async function saveJournals(nextEntries, subject, images = []) {
         return result;
     } catch (error) {
         console.error('Failed to save journals:', error);
-        const message = `${subject}の保存に失敗しました。`;
+        const message = `${subject}の保存に失敗しました。${error.message}`;
         showJournalSaveFeedback(message, 'error');
         if (!document.getElementById('journal-view').classList.contains('active')) showToast(message, 'error');
         return null;
@@ -413,9 +510,9 @@ function changeDate(days) {
     date.setDate(date.getDate() + days);
     currentDate = formatLocalJournalDate(date);
     document.getElementById('journal-date').value = currentDate;
-    currentEditingEntryId = null;
+    clearEditor();
     isJournalListOpen = false;
-    renderJournals();
+    refreshJournalDate();
 }
 
 /**
@@ -429,9 +526,14 @@ function onDateChange() {
     }
     preserveJournalDraftOnLeave();
     currentDate = input.value;
-    currentEditingEntryId = null;
+    clearEditor();
     isJournalListOpen = false;
-    renderJournals();
+    refreshJournalDate();
+}
+
+function refreshJournalDate() {
+    if (loadedJournalDate === undefined || loadedJournalDate === currentDate) renderJournals();
+    else loadJournals();
 }
 
 function getJournalContent() {
@@ -447,17 +549,18 @@ function sameJournalImages(first, second) {
 }
 
 function hasJournalImageEdits() {
-    const saved = journalsData.find(entry => entry.id === currentEditingEntryId);
+    const saved = journalEditorRecord ?? journalsData.find(entry => entry.id === currentEditingEntryId);
     return !sameJournalImages(journalDraftImages().imageIds, saved?.imageIds);
 }
 
 function captureJournalDraft() {
-    const entry = journalsData.find(item => item.id === currentEditingEntryId);
+    const entry = journalEditorRecord ?? journalsData.find(item => item.id === currentEditingEntryId);
     return {
         title: document.getElementById('journal-title').value,
         content: getJournalContent(),
         date: entry?.date ?? currentDate,
         entryId: currentEditingEntryId,
+        revision: journalEditorRevision,
         timestamp: Date.now(),
         recoveryKey: journalEditorKey,
         gasUrl: gasAPI.url,
@@ -468,10 +571,11 @@ function captureJournalDraft() {
 function preserveJournalDraftOnLeave() {
     const draft = captureJournalDraft();
     const sent = journalEditorKey === pendingJournalEditorKey ? pendingJournalEntry : null;
+    const entry = journalEditorRecord ?? journalsData.find(item => item.id === draft.entryId);
     const changed = sent
         ? (draft.title.trim() || DEFAULT_JOURNAL_TITLE) !== sent.title || draft.content !== sent.content
             || !sameJournalImages(draft.imageIds, sent.imageIds)
-        : hasJournalImageEdits();
+        : draft.title !== (entry?.title ?? DEFAULT_JOURNAL_TITLE) || draft.content !== (entry?.content ?? '') || hasJournalImageEdits();
     if (changed) {
         setFailedJournalDraft(journalEditorKey, draft);
         discardJournalDraft(draft.entryId, journalEditorKey);
@@ -627,6 +731,8 @@ async function printJournal() {
  * 下書きの確認と復元
  */
 function restoreJournalDraft(draft, key = draft.recoveryKey ?? newJournalDraftKey()) {
+    journalEntryRequest++;
+    journalEntryLoading = false;
     journalEditorKey = key;
     document.getElementById('journal-title').value = draft.title ?? DEFAULT_JOURNAL_TITLE;
     if (easyMDE) easyMDE.value(draft.content);
@@ -636,12 +742,15 @@ function restoreJournalDraft(draft, key = draft.recoveryKey ?? newJournalDraftKe
         document.getElementById('journal-date').value = currentDate;
     }
     currentEditingEntryId = draft.entryId ?? null;
+    journalEditorRevision = draft.revision;
     const entry = journalsData.find(item => item.id === currentEditingEntryId);
+    journalEditorRecord = entry?.[RECORD_SUMMARY] ? null : entry;
     restoreJournalImagesFromRecord = draft.imageIds === undefined && currentEditingEntryId !== null && !entry;
     JournalImages.reset(draft.imageIds ?? entry?.imageIds, draft.pendingImageIds);
     isCreatingJournalEntry = currentEditingEntryId === null;
     isJournalListOpen = false;
     renderJournals(false);
+    if (loadedJournalDate && loadedJournalDate !== currentDate && gasAPI.hasUrl()) loadJournals();
 }
 
 function checkDraft() {
@@ -737,8 +846,14 @@ document.addEventListener('DOMContentLoaded', () => {
     // 検索イベント
     const journalSearch = document.getElementById('journal-search');
     if (journalSearch) {
+        let searchTimer;
         journalSearch.addEventListener('input', () => {
-            renderJournals(false);
+            clearTimeout(searchTimer);
+            if (journalSearch.value.trim() && loadedJournalDate !== undefined) {
+                searchTimer = setTimeout(loadJournals, 220);
+            } else {
+                renderJournals(false);
+            }
         });
     }
 });
@@ -758,7 +873,9 @@ async function deleteJournalEntry(entryId) {
 
     showLoading(true);
     try {
-        const result = await saveJournals(journalsData.filter(entry => entry.id !== entryId), 'Journal の削除');
+        const result = await saveJournals(journalsData.filter(entry => entry.id !== entryId), 'Journal の削除', [], {
+            id: entryId, expected: DataAPI.recordRevision('journals', entryId), record: null
+        });
         if (!result) return;
         reportJournalSaved(result, 'Journal の削除');
     } finally {

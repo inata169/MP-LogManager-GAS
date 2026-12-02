@@ -6,6 +6,8 @@ let isManualSyncRunning = false;
 let activeModal = null;
 let modalOpener = null;
 let inertedBackgroundElements = [];
+const collectionLoads = new Map();
+const requestedViews = new Set();
 
 const MODAL_FOCUSABLE_SELECTOR = [
     'a[href]',
@@ -18,7 +20,7 @@ const MODAL_FOCUSABLE_SELECTOR = [
 
 // アプリ初期化
 document.addEventListener('DOMContentLoaded', async () => {
-    console.log('MP-LogManager Web App v2.4.3 loading...');
+    console.log('MP-LogManager Web App v2.5.0 loading...');
     initTheme();
     initNavigation();
     initModals();
@@ -34,11 +36,46 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     // データ読み込み
-    await Promise.all([
-        loadTasks(),
-        loadJournals()
-    ]);
+    const first = document.querySelector('.nav-btn.active').dataset.view;
+    const other = first === 'tasks' ? 'journal' : 'tasks';
+    await loadViewData(first);
+    const preload = () => {
+        if (!requestedViews.has(other)) loadViewData(other);
+    };
+    // Queue the second request after rendering; hidden tabs may suspend animation frames.
+    requestAnimationFrame(() => setTimeout(preload, 0));
+    setTimeout(preload, 250);
 });
+
+function loadViewData(view) {
+    const pending = collectionLoads.get(view);
+    if (pending) return pending;
+
+    requestedViews.add(view);
+    const section = document.getElementById(`${view}-view`);
+    const status = section.querySelector('[data-collection-loading]');
+    if (view === 'tasks') {
+        status.textContent = 'タスクを読み込み中…';
+        status.hidden = false;
+    }
+    const load = view === 'tasks' ? loadTasks : loadJournals;
+    const request = load().finally(() => {
+        if (view === 'tasks') status.hidden = true;
+        collectionLoads.delete(view);
+    });
+    collectionLoads.set(view, request);
+    return request;
+}
+
+function updateCollectionCacheWarning() {
+    const main = document.getElementById('app-main');
+    main.classList.toggle('cache-mode', !!main.querySelector('.view.active.cache-fallback'));
+}
+
+function setCollectionCacheFallback(view, fallback) {
+    document.getElementById(`${view}-view`).classList.toggle('cache-fallback', fallback);
+    updateCollectionCacheWarning();
+}
 
 function handleSaveShortcut(event) {
     if (event.isComposing || event.altKey || event.shiftKey
@@ -110,7 +147,9 @@ function initNavigation() {
             // ビューの切り替え
             views.forEach(v => v.classList.remove('active'));
             document.getElementById(`${viewName}-view`).classList.add('active');
-            if (viewName === 'journal') JournalImages.render();
+            updateCollectionCacheWarning();
+            if (gasAPI.hasUrl() && !requestedViews.has(viewName)) loadViewData(viewName);
+            if (viewName === 'journal') activateJournalView();
         });
     });
 }
@@ -459,6 +498,11 @@ function initRefresh() {
     if (!refreshBtn) return;
 
     refreshBtn.addEventListener('click', async () => {
+        if (taskSavePending || journalWritePending) {
+            showToast('Wait for the current save before refreshing.', 'warning');
+            return;
+        }
+        refreshBtn.disabled = true;
         const icon = refreshBtn.querySelector('.icon');
 
         // 回転アニメーション開始
@@ -472,17 +516,18 @@ function initRefresh() {
         });
 
         try {
-            showLoading(true);
+            const active = document.querySelector('.nav-btn.active').dataset.view;
+            const other = active === 'tasks' ? 'journal' : 'tasks';
             await Promise.all([
-                loadTasks(),
-                loadJournals()
+                loadViewData(active),
+                loadViewData(other)
             ]);
             console.log('Data refreshed');
         } catch (error) {
             console.error('Refresh failed:', error);
             showToast('同期に失敗しました。接続を確認してください。', 'error');
         } finally {
-            showLoading(false);
+            refreshBtn.disabled = false;
             // アニメーション停止
             animation.cancel();
         }
@@ -553,22 +598,23 @@ function initSync() {
 
         try {
             showToast('Google と同期中...', 'info');
+            const syncTasks = isSyncEnabled ? await DataAPI.tasksForSync(tasksData) : tasksData;
             const syncResults = [];
             const calendarStats = {
-                eligible: tasksData.filter(t => t.sync_calendar !== false && t.status !== 'DONE' && t.due_date).length,
-                skippedNoDate: tasksData.filter(t => t.sync_calendar !== false && t.status !== 'DONE' && !t.due_date).length,
-                skippedPerTaskOff: tasksData.filter(t => t.sync_calendar === false && t.status !== 'DONE').length,
-                completedExcluded: tasksData.filter(t => t.status === 'DONE').length
+                eligible: syncTasks.filter(t => t.sync_calendar !== false && t.status !== 'DONE' && t.due_date).length,
+                skippedNoDate: syncTasks.filter(t => t.sync_calendar !== false && t.status !== 'DONE' && !t.due_date).length,
+                skippedPerTaskOff: syncTasks.filter(t => t.sync_calendar === false && t.status !== 'DONE').length,
+                completedExcluded: syncTasks.filter(t => t.status === 'DONE').length
             };
             
             if (localStorage.getItem('sync_calendar') === 'true') {
                 console.log('Manual sync: Calendar...');
                 showToast(`Calendar sync check: ${calendarStats.eligible} sent, ${calendarStats.skippedNoDate} no due date, ${calendarStats.skippedPerTaskOff} per-task off, ${calendarStats.completedExcluded} completed excluded.`, 'info', 6000);
-                syncResults.push(DataAPI.syncCalendar(tasksData).then(r => ({ type: 'Calendar', ...r })));
+                syncResults.push(DataAPI.syncCalendar(syncTasks).then(r => ({ type: 'Calendar', ...r })));
             }
             if (localStorage.getItem('sync_gtasks') === 'true') {
                 console.log('Manual sync: GTasks...');
-                syncResults.push(DataAPI.syncGTasks(tasksData).then(r => ({ type: 'Tasks', ...r })));
+                syncResults.push(DataAPI.syncGTasks(syncTasks).then(r => ({ type: 'Tasks', ...r })));
             }
 
             if (syncResults.length === 0) {
