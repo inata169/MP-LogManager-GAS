@@ -1,4 +1,17 @@
-# Daily Summary - 2026-12-02
+# Daily Summary - 2026-12-21
+
+## v2.6.0
+
+- Added date filters and counts using the existing list records. Local midnight and resuming the app refresh the day. Tests include the start of daylight saving time.
+- Updated Tasks, Journal and Settings with a shared theme. Preserved saved preferences and kept the navigation at the bottom on phones.
+- Tested filtering without additional requests, search, task creation and completion, theme switching and Journal navigation on synthetic records in Chromium at nine widths from 320px to 1440px.
+
+- Reproduced a missed detail-only match when a user starts a search during the first Tasks list read. The client now checks the query after receiving summaries and loads full records when needed. Added two Node regression tests.
+- Rebuilt both PWA icons from the existing artwork as PNGs matching the manifest. The browser tab uses the cached 192px icon.
+- With synthetic data, Chromium returned the matching task at 375px and 1280px without further input. Category filtering, completion visibility, sorting and all 16 rendering checks passed. A local upgrade from v2.5.0 replaced the app cache and loaded the shell and both icons offline.
+- The GAS code, Drive format and manual Google sync are unchanged. No production data was used.
+
+## 2026-12-02
 
 ## Issue #25 collection performance
 

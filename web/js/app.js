@@ -11,6 +11,7 @@ const requestedViews = new Set();
 
 const MODAL_FOCUSABLE_SELECTOR = [
     'a[href]',
+    'summary',
     'button:not([disabled])',
     'input:not([disabled]):not([type="hidden"])',
     'select:not([disabled])',
@@ -20,7 +21,7 @@ const MODAL_FOCUSABLE_SELECTOR = [
 
 // アプリ初期化
 document.addEventListener('DOMContentLoaded', async () => {
-    console.log('MP-LogManager Web App v2.5.0 loading...');
+    console.log('MP-LogManager Web App v2.6.0 loading...');
     initTheme();
     initNavigation();
     initModals();
@@ -95,7 +96,7 @@ function handleSaveShortcut(event) {
  * テーマ初期化
  */
 function initTheme() {
-    const savedTheme = localStorage.getItem('theme') || 'light';
+    const savedTheme = localStorage.getItem('theme') || 'dark';
     document.documentElement.setAttribute('data-theme', savedTheme);
     updateThemeIcon(savedTheme);
     updateHighlightTheme(savedTheme);
@@ -125,8 +126,11 @@ function updateHighlightTheme(theme) {
 }
 
 function updateThemeIcon(theme) {
-    const icon = document.querySelector('#theme-toggle .icon');
-    icon.textContent = theme === 'dark' ? '☀️' : '🌙';
+    const toggle = document.getElementById('theme-toggle');
+    toggle.title = theme === 'dark' ? 'ライトモードに切り替え' : 'ダークモードに切り替え';
+    toggle.setAttribute('aria-label', toggle.title);
+    document.querySelector('meta[name="theme-color"]').content =
+        getComputedStyle(document.documentElement).getPropertyValue('--bg-primary').trim();
 }
 
 /**
@@ -141,8 +145,12 @@ function initNavigation() {
             const viewName = btn.dataset.view;
 
             // ナビゲーションボタンのアクティブ状態更新
-            navButtons.forEach(b => b.classList.remove('active'));
+            navButtons.forEach(b => {
+                b.classList.remove('active');
+                b.removeAttribute('aria-current');
+            });
             btn.classList.add('active');
+            btn.setAttribute('aria-current', 'page');
 
             // ビューの切り替え
             views.forEach(v => v.classList.remove('active'));
@@ -303,6 +311,8 @@ function showModal(modalId) {
     const modal = document.getElementById(modalId);
     if (!modal) return;
 
+    // 別の作業に移った後は、完了済みの保存通知でフォームを覆わない。
+    document.querySelectorAll('.toast.task-save.success').forEach(toast => toast.remove());
     if (activeModal && activeModal !== modal) {
         hideModal(activeModal.id);
     }
@@ -458,14 +468,10 @@ function showToast(message, type = 'info', duration = 3000) {
     toast.className = `toast ${safeType}`;
     toast.setAttribute('role', safeType === 'error' ? 'alert' : 'status');
     
-    let icon = 'ℹ️';
-    if (safeType === 'success') icon = '✅';
-    if (safeType === 'error') icon = '❌';
-    if (safeType === 'warning') icon = '⚠️';
-
+    const icons = { info: 'info-circle', success: 'check-circle', error: 'times-circle', warning: 'exclamation-triangle' };
     const iconElement = document.createElement('span');
     iconElement.setAttribute('aria-hidden', 'true');
-    iconElement.textContent = icon;
+    iconElement.className = 'fa fa-' + icons[safeType];
     const messageElement = document.createElement('span');
     messageElement.className = 'toast-message';
     messageElement.textContent = String(message ?? '');
@@ -477,6 +483,7 @@ function showToast(message, type = 'info', duration = 3000) {
         toast.classList.add('fade-out');
         setTimeout(() => toast.remove(), 300);
     }, duration);
+    return toast;
 }
 
 /**

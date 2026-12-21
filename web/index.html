@@ -1,38 +1,75 @@
 <!DOCTYPE html>
-<html lang="ja">
+<html lang="ja" data-theme="dark">
 
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    <meta name="theme-color" content="#1a1a2e">
+    <meta name="theme-color" content="#07131e">
     <title>MP-LogManager</title>
-    <link rel="stylesheet" href="css/style.css?v=2.5.0">
+    <link rel="stylesheet" href="css/style.css?v=2.6.0">
     <link rel="stylesheet" id="hljs-theme-light" href="vendor/highlight/github.min.css">
     <link rel="stylesheet" id="hljs-theme-dark" href="vendor/highlight/github-dark.min.css" disabled>
     <link rel="stylesheet" href="vendor/easymde/easymde.min.css">
     <link rel="stylesheet" href="vendor/font-awesome/font-awesome.min.css">
     <link rel="manifest" href="manifest.json">
+    <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
     <link rel="apple-touch-icon" href="icons/icon-192.png">
 </head>
 
 <body>
     <!-- Header -->
     <header class="app-header">
-        <h1>MP-LogManager</h1>
+        <h1>
+            <svg class="brand-mark" aria-hidden="true" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="1.5">
+                <ellipse cx="18" cy="18" rx="7" ry="16.5"/>
+                <ellipse cx="18" cy="18" rx="7" ry="16.5" transform="rotate(60 18 18)"/>
+                <ellipse cx="18" cy="18" rx="7" ry="16.5" transform="rotate(-60 18 18)"/>
+                <circle cx="18" cy="18" r="2" fill="currentColor"/>
+            </svg>
+            MP-LogManager
+        </h1>
+        <nav class="bottom-nav" aria-label="メイン">
+            <button class="nav-btn active" data-view="tasks" aria-current="page">
+                <svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24">
+                    <rect x="8" y="2" width="8" height="4" rx="1.5"/>
+                    <path d="M8 4H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-3M8 11h8M8 16h8"/>
+                </svg>
+                <span class="nav-label">Tasks</span>
+            </button>
+            <button class="nav-btn" data-view="journal">
+                <svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24">
+                    <path d="M12 6Q7 2 1.5 4.5v15Q7 17 12 21q5-4 10.5-1.5v-15Q17 2 12 6v15"/>
+                </svg>
+                <span class="nav-label">Journal</span>
+            </button>
+        </nav>
         <div class="header-actions">
-            <button id="sync-btn" class="icon-btn" aria-label="Sync with Google">
-                <span class="icon">☁️</span>
+            <button id="sync-btn" class="icon-btn" aria-label="Google と同期" title="Google と同期">
+                <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+                    <path d="M7 20H6A5 5 0 0 1 5 10a7 7 0 0 1 14-1 5.5 5.5 0 0 1-1 11h-1M12 20V10m-4 4 4-4 4 4"/>
+                </svg>
             </button>
-            <button id="refresh-btn" class="icon-btn" aria-label="Refresh data">
-                <span class="icon">🔄</span>
+            <button id="refresh-btn" class="icon-btn" aria-label="再読み込み" title="再読み込み">
+                <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+                    <path d="M21 3v6h-6M3 21v-6h6M3.5 9a9 9 0 0 1 15-3L21 9m-.5 6a9 9 0 0 1-15 3L3 15"/>
+                </svg>
             </button>
-            <button id="settings-btn" class="icon-btn" aria-label="Settings">
-                <span class="icon">⚙️</span>
+            <button id="settings-btn" class="icon-btn" aria-label="設定" title="設定">
+                <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+                    <path d="m10 2-.6 2.4-1.8.8-2.2-1-2 2 1 2.2-.8 1.8L1.5 11v2l2.1.8.8 1.8-1 2.2 2 2 2.2-1 1.8.8L10 22h4l.6-2.4 1.8-.8 2.2 1 2-2-1-2.2.8-1.8 2.1-.8v-2l-2.1-.8-.8-1.8 1-2.2-2-2-2.2 1-1.8-.8L14 2Z"/>
+                    <circle cx="12" cy="12" r="3.5"/>
+                </svg>
             </button>
             <button id="theme-toggle" class="icon-btn" aria-label="Toggle theme">
-                <span class="icon">🌙</span>
+                <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+                    <g class="sun">
+                        <circle cx="12" cy="12" r="4.5"/>
+                        <path d="M12 1v3m0 16v3M1 12h3m16 0h3M4.2 4.2l2.2 2.2m11.2 11.2 2.2 2.2m0-15.6-2.2 2.2M6.4 17.6l-2.2 2.2"/>
+                    </g>
+                    <path class="moon" d="M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z"/>
+                </svg>
             </button>
         </div>
     </header>
@@ -48,23 +85,44 @@
         <div id="tasks-view" class="view active">
             <div class="view-header">
                 <h2>Tasks</h2>
-                <button id="add-task-btn" class="btn btn-primary">+ 新規</button>
+                <time id="tasks-today"></time>
+                <svg class="contours" aria-hidden="true" viewBox="-230 -48 460 96" fill="none" stroke="currentColor">
+                    <defs>
+                        <path id="isodose" d="M-61 2C-50-13-30-15-13-20S8-36 31-29S57-26 64-14 51-4 38 7 9 26-10 25-29 19-44 19-74 16-61 2Z" vector-effect="non-scaling-stroke"/>
+                    </defs>
+                    <use href="#isodose" opacity=".95"/>
+                    <use href="#isodose" transform="scale(1.36)" opacity=".7"/>
+                    <use href="#isodose" transform="scale(1.74)" opacity=".5"/>
+                    <use href="#isodose" transform="scale(2.12)" opacity=".35"/>
+                    <use href="#isodose" transform="scale(2.52)" opacity=".25"/>
+                    <use href="#isodose" transform="scale(3)" opacity=".16"/>
+                    <path d="M-230 0H230M0-48V48" stroke-dasharray="5 4" opacity=".7"/>
+                    <path d="M-6 0H6M0-6V6" stroke-width="1.5"/>
+                </svg>
+                <button id="add-task-btn" class="btn btn-primary"><span aria-hidden="true">＋</span> 新規タスク</button>
             </div>
             <div id="task-pending-actions" hidden>
                 <button id="recover-task-draft" class="btn btn-secondary" type="button">保存を確認できなかったタスクを開く</button>
                 <button id="discard-task-draft" class="btn btn-secondary" type="button">この下書きを破棄</button>
             </div>
 
+            <div id="due-filters" role="group" aria-label="期限で絞り込み">
+                <button type="button" data-due="all" aria-pressed="true">すべて<span class="due-count"></span></button>
+                <button type="button" data-due="overdue" aria-pressed="false">期限切れ<span class="due-count"></span></button>
+                <button type="button" data-due="today" aria-pressed="false">今日<span class="due-count"></span></button>
+                <button type="button" data-due="week" aria-pressed="false" title="今日を含む7日間">今後7日間<span class="due-count"></span></button>
+                <button type="button" data-due="none" aria-pressed="false">期限なし<span class="due-count"></span></button>
+            </div>
             <div class="filter-bar">
                 <div class="search-container">
-                    <input type="text" id="task-search" class="search-input" placeholder="🔍 タスクを検索...">
+                    <input type="search" id="task-search" class="search-input" placeholder="タスクを検索" aria-label="タスクを検索">
                 </div>
                 <div class="filter-controls">
                     <label class="filter-checkbox-label">
                         <input type="checkbox" id="hide-completed" checked> 完了済みを非表示
                     </label>
-                    <select id="filter-category" class="filter-select">
-                        <option value="all">すべてのカテゴリ</option>
+                    <select id="filter-category" class="filter-select" aria-label="カテゴリ">
+                        <option value="all">カテゴリ：すべて</option>
                         <option value="QA">QA</option>
                         <option value="Planning">Planning</option>
                         <option value="Treatment Planning">Treatment Planning</option>
@@ -74,7 +132,7 @@
                         <option value="Other">Other</option>
                     </select>
                     <select id="sort-tasks" class="filter-select" aria-label="並べ替え">
-                        <option value="default">デフォルト (状態・期限順)</option>
+                        <option value="default">状態・期限順</option>
                         <option value="due_asc">期限が近い順</option>
                         <option value="due_desc">期限が遠い順</option>
                         <option value="created_desc">新着順 (作成日)</option>
@@ -83,6 +141,7 @@
             </div>
 
             <p data-collection-loading role="status" hidden>タスクを読み込み中…</p>
+            <p id="tasks-empty" role="status" hidden>条件に一致するタスクはありません。</p>
             <div id="tasks-list" class="tasks-list">
                 <!-- Tasks will be dynamically loaded here -->
             </div>
@@ -93,9 +152,9 @@
             <div class="view-header">
                 <h2>Journal</h2>
                 <div class="date-nav">
-                    <button id="prev-day" class="icon-btn">◀</button>
-                    <input type="date" id="journal-date" class="date-input">
-                    <button id="next-day" class="icon-btn">▶</button>
+                    <button id="prev-day" class="icon-btn" aria-label="前日"><i class="fa fa-angle-left" aria-hidden="true"></i></button>
+                    <input type="date" id="journal-date" class="date-input" aria-label="日報の日付">
+                    <button id="next-day" class="icon-btn" aria-label="翌日"><i class="fa fa-angle-right" aria-hidden="true"></i></button>
                 </div>
             </div>
 
@@ -103,7 +162,9 @@
 
             <!-- Filter Bar for Journal -->
             <div class="filter-bar">
-                <input type="text" id="journal-search" placeholder="🔍 Journalを検索..." class="search-input">
+                <div class="search-container">
+                    <input type="search" id="journal-search" placeholder="Journalを検索" aria-label="Journalを検索" class="search-input">
+                </div>
             </div>
 
             <p data-collection-loading role="status" hidden>ジャーナルを読み込み中…</p>
@@ -128,7 +189,7 @@
                     <div class="editor-actions">
                         <button id="save-journal" class="btn btn-primary" aria-keyshortcuts="Control+S Meta+S"
                             title="保存 (Ctrl+S / ⌘S)">保存</button>
-                        <button id="print-journal" class="btn btn-secondary">🖨️ 印刷</button>
+                        <button id="print-journal" class="btn btn-secondary"><i class="fa fa-print" aria-hidden="true"></i> 印刷</button>
                         <button id="new-entry" class="btn btn-secondary">新規エントリ</button>
                         <span id="draft-status" class="draft-status" style="display: none;">下書き保存済み</span>
                     </div>
@@ -138,18 +199,6 @@
             </div>
         </div>
     </main>
-
-    <!-- Bottom Navigation -->
-    <nav class="bottom-nav">
-        <button class="nav-btn active" data-view="tasks">
-            <span class="nav-icon">✅</span>
-            <span class="nav-label">Tasks</span>
-        </button>
-        <button class="nav-btn" data-view="journal">
-            <span class="nav-icon">📓</span>
-            <span class="nav-label">Journal</span>
-        </button>
-    </nav>
 
     <!-- Task Modal -->
     <div id="task-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" aria-hidden="true">
@@ -221,30 +270,15 @@
             </div>
             <div class="modal-body">
                 <div class="settings-group">
-                    <label for="gas-url">GAS Web App URL (Google Drive API):</label>
+                    <label for="gas-url">GAS Web アプリの URL</label>
                     <input type="text" id="gas-url" class="input" placeholder="https://script.google.com/macros/s/.../exec" data-modal-initial-focus>
                 </div>
-                <p class="help-text">GASでデプロイしたWeb AppのURLを入力してください（必須）。</p>
-
-                <hr style="margin: 20px 0; border: 0; border-top: 1px solid var(--border-color);">
-
-                <div class="settings-group">
-                    <label for="github-token">GitHub Personal Access Token (Optional):</label>
-                    <input type="password" id="github-token" class="input" placeholder="ghp_...">
-                </div>
-                <div class="settings-group">
-                    <label for="github-owner">GitHub Owner:</label>
-                    <input type="text" id="github-owner" class="input" placeholder="inata169">
-                </div>
-                <div class="settings-group">
-                    <label for="github-repo">GitHub Repository:</label>
-                    <input type="text" id="github-repo" class="input" placeholder="MP-LogManager">
-                </div>
-
-                <hr style="margin: 20px 0; border: 0; border-top: 1px solid var(--border-color);">
-
-                <h3>Google 同期設定</h3>
-                <div class="settings-group">
+                <p class="help-text">タスクと日報を自分の Google Drive に保存するため、デプロイした URL を入力してください。
+                    <a href="https://github.com/inata169/MP-LogManager-GAS/blob/main/docs/SETUP_GUIDE.md" target="_blank" rel="noopener noreferrer">設定手順を開く</a>
+                </p>
+                <div class="settings-group sync-options">
+                    <h4>Google 同期</h4>
+                    <p class="help-text">画面上部のクラウドボタンで手動同期します。</p>
                     <div class="setting-item">
                         <label class="switch-label">
                             <span>Google Calendar 同期</span>
@@ -260,6 +294,17 @@
                         </label>
                     </div>
                 </div>
+                <details class="github-options">
+                    <summary>GitHub 設定（任意）</summary>
+                    <div class="settings-group">
+                        <label for="github-token">Personal Access Token</label>
+                        <input type="password" id="github-token" class="input" placeholder="ghp_...">
+                        <label for="github-owner">オーナー</label>
+                        <input type="text" id="github-owner" class="input" placeholder="inata169">
+                        <label for="github-repo">リポジトリ</label>
+                        <input type="text" id="github-repo" class="input" placeholder="MP-LogManager-GAS">
+                    </div>
+                </details>
                 <div id="connection-diag-result" class="diag-result" style="display: none;"></div>
             </div>
             <div class="modal-footer">
@@ -282,14 +327,14 @@
     <script src="vendor/dompurify/purify.min.js"
         integrity="sha384-46dPGH1XlTmj7bc50bqLjTdORXs/3EP2QpA/6EWbelYWOY9VGp+87RT61S3Mcslb"></script>
     <script src="vendor/katex/katex.min.js"></script>
-    <script src="js/safe-render.js?v=2.5.0"></script>
+    <script src="js/safe-render.js?v=2.6.0"></script>
     <script src="vendor/highlight/highlight.min.js"></script>
     <script src="vendor/easymde/easymde.min.js"></script>
-    <script src="js/api.js?v=2.5.0"></script>
-    <script src="js/tasks.js?v=2.5.0"></script>
-    <script src="js/journal-images.js?v=2.5.0"></script>
-    <script src="js/journal.js?v=2.5.0"></script>
-    <script src="js/app.js?v=2.5.0"></script>
+    <script src="js/api.js?v=2.6.0"></script>
+    <script src="js/tasks.js?v=2.6.0"></script>
+    <script src="js/journal-images.js?v=2.6.0"></script>
+    <script src="js/journal.js?v=2.6.0"></script>
+    <script src="js/app.js?v=2.6.0"></script>
 
     <dialog id="journal-image-viewer" aria-label="添付画像">
         <form method="dialog"><button class="btn btn-secondary" autofocus>閉じる</button></form>
