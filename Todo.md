@@ -1,4 +1,11 @@
-# Todo List - Current Status (2026-12-02)
+# Todo List - Current Status (2026-12-21)
+
+## v2.5.1
+
+- [x] Restore detail matches for Tasks searches entered during startup and test legacy and indexed reads.
+- [x] Align PNG assets with the manifest and verify the local PWA upgrade and offline shell in Chromium.
+- [ ] Confirm the search and Home Screen icon on a physical iPhone.
+- [ ] Review and publish the Web App, tag and GitHub Release.
 
 ## Issue #25
 

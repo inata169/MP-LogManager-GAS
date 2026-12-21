@@ -1,4 +1,13 @@
-# Daily Summary - 2026-12-02
+# Daily Summary - 2026-12-21
+
+## v2.5.1 candidate
+
+- Reproduced a missed detail-only match when a user starts a search during the first Tasks list read. The client now checks the query after receiving summaries and loads full records when needed. Added two Node regression tests.
+- Rebuilt both PWA icons from the existing artwork as PNGs matching the manifest. The browser tab uses the cached 192px icon.
+- With synthetic data, Chromium returned the matching task at 375px and 1280px without further input. Category filtering, completion visibility, sorting and all 16 rendering checks passed. A local upgrade from v2.5.0 replaced the app cache and loaded the shell and both icons offline.
+- The GAS code, Drive format and manual Google sync are unchanged. No production data was used.
+
+## 2026-12-02
 
 ## Issue #25 collection performance
 

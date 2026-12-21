@@ -20,7 +20,7 @@ const MODAL_FOCUSABLE_SELECTOR = [
 
 // アプリ初期化
 document.addEventListener('DOMContentLoaded', async () => {
-    console.log('MP-LogManager Web App v2.5.0 loading...');
+    console.log('MP-LogManager Web App v2.5.1 loading...');
     initTheme();
     initNavigation();
     initModals();
