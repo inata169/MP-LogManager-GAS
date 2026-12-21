@@ -8,6 +8,9 @@ let currentEditingTaskId = null;
 let taskDetailsMode = 'edit';
 let taskPreviewTimer = null;
 let taskSearchTimer = null;
+let taskDueFilter = 'all';
+let renderedTaskDay;
+let taskDayTimer;
 let taskEditorSnapshot = '';
 let taskSavePending = false;
 let taskEditorRevision;
@@ -65,7 +68,7 @@ function restorePendingTask() {
 }
 
 function needsTaskDetailsForSearch() {
-    return document.getElementById('task-search').value.trim() && tasksData.some(task => task[RECORD_SUMMARY]);
+    return Boolean(document.getElementById('task-search').value.trim()) && tasksData.some(task => task[RECORD_SUMMARY]);
 }
 
 /**
@@ -102,6 +105,44 @@ async function loadTasks() {
     }
 }
 
+// 端末の年月日を同じ基準で比較し、夏時間の切り替えがあっても暦日で数える。
+function localTaskDay(now) {
+    return Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+}
+
+function displayTaskDay(today) {
+    const date = new Date(today);
+    const label = document.getElementById('tasks-today');
+    const weekday = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'][date.getUTCDay()];
+    label.dateTime = date.toISOString().slice(0, 10);
+    label.textContent = `${label.dateTime.replaceAll('-', '.')} ${weekday}`;
+}
+
+function taskDueGroups(task, today) {
+    const due = task.due_date;
+    if (due == null || due === '') return ['none'];
+    // 存在しない日付（例 2/30）が翌月に補正されて分類されるのを防ぐ。
+    if (typeof due !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(due) || due.startsWith('0000')) return [];
+    const date = new Date(due);
+    if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== due) return [];
+    const days = (date.getTime() - today) / 86400000;
+    if (days < 0) return task.status === 'DONE' ? [] : ['overdue'];
+    if (days === 0) return ['today', 'week'];
+    return days <= 6 ? ['week'] : [];
+}
+
+function refreshTaskDay() {
+    clearTimeout(taskDayTimer);
+    const now = new Date();
+    const today = localTaskDay(now);
+    if (renderedTaskDay === undefined) displayTaskDay(today);
+    if (document.hidden) return;
+    const midnight = new Date(now);
+    midnight.setHours(24, 0, 0, 0);
+    taskDayTimer = setTimeout(refreshTaskDay, midnight - now);
+    if (renderedTaskDay !== undefined && renderedTaskDay !== today) renderTasks();
+}
+
 /**
  * Tasks表示
  */
@@ -127,9 +168,25 @@ function renderTasks() {
         );
     }
 
+    // 期限ごとの件数は、検索・カテゴリ・完了状態で絞り込んだ全件から求める。
+    renderedTaskDay = localTaskDay(new Date());
+    displayTaskDay(renderedTaskDay);
+    const counts = { all: filtered.length, overdue: 0, today: 0, week: 0, none: 0 };
+    const visible = [];
+    for (const task of filtered) {
+        const groups = taskDueGroups(task, renderedTaskDay);
+        for (const group of groups) counts[group]++;
+        if (taskDueFilter === 'all' || groups.includes(taskDueFilter)) visible.push({ task, groups });
+    }
+    for (const button of document.querySelectorAll('#due-filters [data-due]')) {
+        button.setAttribute('aria-pressed', String(taskDueFilter === button.dataset.due));
+        button.querySelector('.due-count').textContent = String(counts[button.dataset.due]);
+    }
+    document.getElementById('tasks-empty').hidden = visible.length > 0 || needsTaskDetailsForSearch();
+
     // ソート処理
     const sortType = document.getElementById('sort-tasks') ? document.getElementById('sort-tasks').value : 'default';
-    filtered.sort((a, b) => {
+    visible.sort(({ task: a }, { task: b }) => {
         if (sortType === 'due_asc') {
             return new Date(a.due_date || '9999-12-31') - new Date(b.due_date || '9999-12-31');
         } else if (sortType === 'due_desc') {
@@ -152,11 +209,11 @@ function renderTasks() {
     });
 
     const fragment = document.createDocumentFragment();
-    filtered.forEach(task => fragment.appendChild(createTaskElement(task)));
+    visible.forEach(({ task, groups }) => fragment.appendChild(createTaskElement(task, groups)));
     container.replaceChildren(fragment);
 }
 
-function createTaskElement(task) {
+function createTaskElement(task, groups) {
     const isDone = task.status === 'DONE';
     const item = document.createElement('div');
     item.className = `task-item${isDone ? ' task-done' : ''}`;
@@ -198,7 +255,16 @@ function createTaskElement(task) {
 
     if (task.due_date) {
         const dueDate = document.createElement('span');
-        dueDate.textContent = `📅 ${String(task.due_date)}`;
+        dueDate.className = 'task-due';
+        if (groups.includes('overdue')) {
+            dueDate.classList.add('is-overdue');
+            dueDate.textContent = `期限切れ ${task.due_date}`;
+        } else if (groups.includes('today')) {
+            dueDate.classList.add('is-today');
+            dueDate.textContent = `今日 ${task.due_date}`;
+        } else {
+            dueDate.textContent = String(task.due_date);
+        }
         meta.appendChild(dueDate);
     }
     content.appendChild(meta);
@@ -222,20 +288,24 @@ function createTaskElement(task) {
                 const details = document.createElement('div');
                 details.className = 'task-details markdown-body';
                 SafeRender.renderMarkdownInto(details, record.details ?? '', { preprocess: preprocessMarkdownTables });
-                toggle.replaceWith(details);
+                toggle.remove();
+                content.appendChild(details);
             } catch (error) {
                 showToast(error.message, 'error');
                 toggle.disabled = false;
             }
         });
-        content.appendChild(toggle);
+        meta.appendChild(toggle);
     }
 
     const deleteButton = document.createElement('button');
     deleteButton.type = 'button';
     deleteButton.className = 'task-delete-btn';
     deleteButton.setAttribute('aria-label', `削除: ${String(task.title ?? '')}`);
-    deleteButton.textContent = '🗑️';
+    const trashIcon = document.createElement('i');
+    trashIcon.className = 'fa fa-trash-o';
+    trashIcon.setAttribute('aria-hidden', 'true');
+    deleteButton.appendChild(trashIcon);
     deleteButton.addEventListener('click', event => {
         event.stopPropagation();
         deleteTask(task.id);
@@ -542,7 +612,7 @@ async function deleteTask(taskId) {
 }
 
 /**
- * Tasks保存（GitHub API）
+ * Tasks保存（GAS）
  */
 async function saveTasks(updated, change) {
     if (!DataAPI.canWrite('tasks')) {
@@ -554,18 +624,20 @@ async function saveTasks(updated, change) {
         return false;
     }
     taskSavePending = true;
+    let progress;
     try {
         showLoading(true);
-        showToast('Saving tasks to GAS...', 'info', 1200);
+        document.querySelector('.toast.task-save.success')?.remove();
+        progress = showToast('タスクを保存中…', 'info', 1200);
         const result = await DataAPI.updateTasks(updated, change);
         tasksData = updated;
         if (result.content && result.content.sha) {
             tasksSha = result.content.sha;
         }
         if (DataAPI.isUnconfirmedSaveResult(result)) {
-            showToast('Tasks save request sent, but GAS did not confirm persistence. Reload to verify.', 'warning', 6500);
+            showToast('保存結果を確認できませんでした。再読み込みして確認してください。', 'warning', 6500);
         } else {
-            showToast('Tasks saved.', 'success', 1800);
+            showToast('タスクを保存しました。', 'success', 1800)?.classList.add('task-save');
         }
 
         const sizeWarning = DataAPI.getLargeDataWarning('tasks');
@@ -601,6 +673,7 @@ async function saveTasks(updated, change) {
         showToast(`タスクの保存に失敗しました。${error.message}`, 'error', 6500);
         return false;
     } finally {
+        progress?.remove();
         taskSavePending = false;
         showLoading(false);
     }
@@ -702,6 +775,17 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('save-task').addEventListener('click', saveTask);
     document.getElementById('hide-completed').addEventListener('change', renderTasks);
     document.getElementById('filter-category').addEventListener('change', renderTasks);
+    for (const button of document.querySelectorAll('#due-filters [data-due]')) {
+        button.addEventListener('click', () => {
+            if (taskDueFilter === button.dataset.due) return;
+            taskDueFilter = button.dataset.due;
+            renderTasks();
+        });
+    }
+    document.addEventListener('visibilitychange', refreshTaskDay);
+    window.addEventListener('pageshow', refreshTaskDay);
+    window.addEventListener('focus', refreshTaskDay);
+    refreshTaskDay();
     document.getElementById('task-search').addEventListener('input', () => {
         clearTimeout(taskSearchTimer);
         if (needsTaskDetailsForSearch()) {

@@ -219,7 +219,10 @@ function createJournalEntryElement(entry, showDate) {
     deleteButton.className = 'journal-delete-btn';
     deleteButton.title = '削除';
     deleteButton.setAttribute('aria-label', `削除: ${String(entry.title ?? '')}`);
-    deleteButton.textContent = '🗑️';
+    const trash = document.createElement('i');
+    trash.className = 'fa fa-trash-o';
+    trash.setAttribute('aria-hidden', 'true');
+    deleteButton.appendChild(trash);
     deleteButton.addEventListener('click', event => {
         event.stopPropagation();
         deleteJournalEntry(entry.id);
