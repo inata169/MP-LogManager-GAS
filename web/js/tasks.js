@@ -7,6 +7,7 @@ let tasksSha = '';
 let currentEditingTaskId = null;
 let taskDetailsMode = 'edit';
 let taskPreviewTimer = null;
+let taskSearchTimer = null;
 let taskEditorSnapshot = '';
 let taskSavePending = false;
 let taskEditorRevision;
@@ -63,11 +64,16 @@ function restorePendingTask() {
     resetTaskDetailsEditor(record.details);
 }
 
+function needsTaskDetailsForSearch() {
+    return document.getElementById('task-search').value.trim() && tasksData.some(task => task[RECORD_SUMMARY]);
+}
+
 /**
  * Tasks読み込み
  */
 async function loadTasks() {
     try {
+        clearTimeout(taskSearchTimer);
         const status = document.querySelector('#tasks-view [data-collection-loading]');
         const list = !document.getElementById('task-search').value.trim();
         const response = await DataAPI.getTasks(cached => {
@@ -81,12 +87,15 @@ async function loadTasks() {
         const { tasks, sha, isCache, error } = response;
         tasksData = tasks || [];
         tasksSha = sha;
+        clearTimeout(taskSearchTimer);
         renderTasks();
         setCollectionCacheFallback('tasks', isCache);
 
         if (isCache) {
             showToast(`オフラインまたは接続エラーのため、キャッシュデータを表示しています (${error})`, 'warning', 6000);
         }
+        // 一覧の読み込み中に検索が始まった場合も、本文を取得して検索結果を更新する。
+        if (list && needsTaskDetailsForSearch()) return loadTasks();
     } catch (error) {
         console.error('Failed to load tasks:', error);
         showToast(`タスクの読み込みに失敗しました: ${error.message}`, 'error');
@@ -693,10 +702,9 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('save-task').addEventListener('click', saveTask);
     document.getElementById('hide-completed').addEventListener('change', renderTasks);
     document.getElementById('filter-category').addEventListener('change', renderTasks);
-    let taskSearchTimer;
-    document.getElementById('task-search').addEventListener('input', event => {
+    document.getElementById('task-search').addEventListener('input', () => {
         clearTimeout(taskSearchTimer);
-        if (event.target.value.trim() && tasksData.some(task => task[RECORD_SUMMARY])) {
+        if (needsTaskDetailsForSearch()) {
             taskSearchTimer = setTimeout(loadTasks, 220);
         } else {
             renderTasks();
