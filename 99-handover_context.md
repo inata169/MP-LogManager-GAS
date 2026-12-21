@@ -1,10 +1,10 @@
 # Handover Context - 2026-12-21
 
-## v2.5.1 candidate
+## v2.6.0
 
-The base is v2.5.0 (`09124ea`). See the [release notes](RELEASE_NOTES_v2.5.1.md) for the Tasks startup search fix and PWA icon correction. Upgrading the Web App from v2.5.0 requires no GAS changes. The older storage migration precautions still apply to earlier versions.
+The base is v2.5.0 (`09124ea`). See the [release notes](RELEASE_NOTES_v2.6.0.md) for the local deadline filters, responsive workspace, startup search fix and PWA icon correction. The pending v2.5.1 fixes are included in v2.6.0. Upgrading the Web App from v2.5.0 requires no GAS changes. The older storage migration precautions still apply to earlier versions.
 
-Run `node --test web/tests/*.test.cjs` for storage and search regressions. Chromium checks used local synthetic data, including a delayed first read, and a separate local Service Worker update test. OpenSpec tooling and the Playwright harness stayed outside the repository. Physical iPhone, live GAS and deployment checks remain pending. Review before publishing the Web App, tag and release.
+Run `node --test web/tests/*.test.cjs` for date, storage and search regressions. Chromium checks used synthetic data, including a delayed first read, and a separate local Service Worker update test. OpenSpec tooling and the Playwright harness stayed outside the repository. Physical iPhone and live GAS checks remain pending.
 
 ## 2026-12-02
 

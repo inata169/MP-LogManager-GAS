@@ -21,3 +21,18 @@ The Web App SHALL let users filter the current Tasks list by due date on desktop
 #### Scenario: Combined filters have no matches
 - **WHEN** the selected due-date filter combined with the other filters excludes every task
 - **THEN** the list indicates that no tasks match
+
+#### Scenario: Compare counts before changing the filter
+- **WHEN** the user searches, changes category or changes completion visibility
+- **THEN** each due-date option shows how many tasks match the other filters and that option, regardless of the active due-date option
+
+### Requirement: Responsive workspace navigation and theme
+The Web App SHALL use dark mode by default, honor the user's saved light or dark theme, and keep Tasks and Journal accessible from both layouts.
+
+#### Scenario: Change screens
+- **WHEN** the user switches between Tasks and Journal
+- **THEN** the active view is indicated in the header on desktop and in the bottom navigation on phones
+
+#### Scenario: Return with a saved preference
+- **WHEN** a user who selected light mode reopens the app
+- **THEN** the Web App displays light mode and offers the dark theme switch

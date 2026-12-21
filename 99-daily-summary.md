@@ -1,6 +1,10 @@
 # Daily Summary - 2026-12-21
 
-## v2.5.1 candidate
+## v2.6.0
+
+- Added date filters and counts using the existing list records. Local midnight and resuming the app refresh the day. Tests include the start of daylight saving time.
+- Updated Tasks, Journal and Settings with a shared theme. Preserved saved preferences and kept the navigation at the bottom on phones.
+- Tested filtering without additional requests, search, task creation and completion, theme switching and Journal navigation on synthetic records in Chromium at nine widths from 320px to 1440px.
 
 - Reproduced a missed detail-only match when a user starts a search during the first Tasks list read. The client now checks the query after receiving summaries and loads full records when needed. Added two Node regression tests.
 - Rebuilt both PWA icons from the existing artwork as PNGs matching the manifest. The browser tab uses the cached 192px icon.

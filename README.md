@@ -1,21 +1,19 @@
 # MP-LogManager (GAS Edition) 🚀
 
-[![Version](https://img.shields.io/badge/version-2.5.1-orange.svg)](RELEASE_NOTES_v2.5.1.md)
+[![Version](https://img.shields.io/badge/version-2.6.0-007c76.svg)](RELEASE_NOTES_v2.6.0.md)
 ![License](https://img.shields.io/badge/license-MIT-blue.svg)
 
 **MP-LogManager (GAS Edition)** は、医学物理士の日常業務を支えるタスク管理・日報アプリケーションです。アプリ本体は GitHub Pages で配信し、タスクと日報は Google Apps Script（GAS）経由で自分の Google Drive に保存します。
 
-[Web アプリを開く](https://inata169.github.io/MP-LogManager-GAS/web/) · [v2.5.1 の変更点](RELEASE_NOTES_v2.5.1.md)
+[Web アプリを開く](https://inata169.github.io/MP-LogManager-GAS/web/) · [v2.6.0 の変更点](RELEASE_NOTES_v2.6.0.md)
 
 ---
 
 ## ✨ 主な機能
 
-| Journal | Tasks |
-| --- | --- |
-| <img src="docs/pics/mobile-journal-v2.4.2.png" alt="Journal。保存結果と容量の注意が保存・印刷・新規エントリの各ボタンの下に表示されている" width="300"> | <img src="docs/pics/mobile-tasks-v2.3.1.png" alt="スマートフォンで表示したタスク一覧" width="300"> |
+![期限別の件数を確認できる Tasks 一覧](docs/pics/tasks-v2.6.0.png)
 
-Journal の画面は、公開版で模擬データを保存したときのものです。
+[スマートフォンでの表示](docs/pics/mobile-tasks-v2.6.0.png) · 画面には模擬データを使用しています。
 
 ### 📓 Journal (日報・メモ)
 - **Markdown 編集**。シンタックスハイライトと端末への下書き保存に対応します。
@@ -29,6 +27,8 @@ Journal の画面は、公開版で模擬データを保存したときのもの
 - **Safe Print**: 印刷時のMarkdownもTaskと同じ共通サニタイザーを通し、危険なHTMLを実行しません。
 
 ### ✅ Tasks (タスク管理)
+- **期限別の確認**。始業時に「QA」を選び、「期限切れ」と「今日」を順に押すと、積み残しと当日の予定を確認できます。「今後7日間」は今日を含みます。件数は検索やカテゴリで変わります。
+- **画面の切り替え**。PC では上部、スマートフォンでは下部に Tasks と Journal があります。右上の太陽・月ボタンでライトモードとダークモードを切り替えます。
 - **Flexible Management**: カテゴリ、優先度、期限によるタスク管理。
 - **Markdown Preview**: 広い詳細欄でMarkdownを入力し、「編集」「プレビュー」を切り替えて保存前に表示を確認。
 - **検索**。タスクのタイトルと詳細を検索できます。
